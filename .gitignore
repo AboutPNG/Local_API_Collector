@@ -1,0 +1,46 @@
+# --- Secrets: never commit these ---------------------------------------------
+.streamlit/secrets.toml
+.streamlit/credentials.toml
+.streamlit/machine_id*
+*.pem
+*.key
+*.crt
+*.cer
+*.pfx
+*.p12
+.env
+keyring.json
+
+# --- Site settings (written by each collector's --setup) ----------------------
+master_config.json
+central_config.json
+librenms_config.json
+temps_config.json
+central_api_usage.json
+temp_devices/*.txt
+
+# --- Collected data and databases -------------------------------------------
+data/
+data_central/
+data_librenms/
+data_temps/
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.lock
+*.tmp
+
+# --- Python / tooling -------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.log
+
+# --- OS / editor clutter ----------------------------------------------------
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
