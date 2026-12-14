@@ -33,12 +33,3 @@ local SQLite databases, and shows it on a Streamlit dashboard (pages, reports an
 3. Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and set the dashboard login.
 4. `python make_dashboard_cert.py` so the dashboard uses HTTPS.
 5. Start `python Timer.py` to collect, and `Start_Dashboard.bat` to open the dashboard.
-
-The folder can live anywhere and be run by any Windows user: the scripts and the launcher work
-from their own folder.
-
-## Not in this repository
-
-Passwords, tokens, certificates and keys, site settings (`*_config.json`, `temp_devices/*.txt`),
-collected data and databases are all in `.gitignore`. Keep them only on the machine that runs
-the collector.
