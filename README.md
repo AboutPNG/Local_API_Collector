@@ -5,18 +5,50 @@ The collectors and database builder run on the same computer as Grafana.
 
 ![Grafana overview with synthetic data](docs/grafana-demo.png)
 
-## Quick start
+## Windows 10 and 11 · one-click installation
 
-Download and extract the [latest release](https://github.com/AboutPNG/Local_API_Collector/releases/latest).
-To preview the dashboards without API credentials, open a terminal in the extracted folder
-and run `python start_grafana.py --demo`. The browser opens when Grafana is ready.
+[Download the x64 installer](https://github.com/AboutPNG/Local_API_Collector/releases/latest/download/Local_API_Collector-1.1.0-Windows-x64.exe)
+and double-click it. Setup runs under your Windows account and installs a private Python runtime
+and the collector dependencies. It needs internet access for the first Grafana and SQLite plugin
+download (about 560 MB). Allow 2.5 GB of free space. The installer is unsigned.
 
-**Upgrading from Streamlit** — Back up your project folder and stop the timer and dashboard.
-Update the program files in place, keeping your databases, settings and device lists.
-Restart `Timer.py` and open `Start_Dashboard.bat` for Grafana or `Start_Streamlit.bat`
-for the original reports. Grafana has a separate login.
+1. Grafana opens in your browser. Sign in as `admin`. In **Start → Local API Collector**,
+   open **Initial Grafana password** and use the generated password. Change it in Grafana.
+2. On a fresh install, a setup window lists the four collectors. Select each source you use
+   and enter its address and credentials. Press Enter to finish. You can return to **Configure
+   collectors** from the Start menu. For temperatures, enter your device IDs and names when prompted.
+3. Configured sources run immediately and then every quarter hour. New setup selections request
+   another poll. Grafana and the timer run in the background while signed in and start again
+   automatically at your next Windows sign-in. The desktop shortcut opens the dashboard.
 
-## Open Grafana
+Use **Stop Grafana and collectors** to stop both after the active poll. To disable future
+sign-in startup, disable Local API Collector under Windows Startup apps or remove its shortcut
+from `shell:startup`. Windows Settings → Apps can uninstall the program. Databases, settings,
+saved credentials and Grafana user data are preserved.
+
+**Upgrading** — Back up your current folder and stop any manually launched timer and Grafana.
+The installer uses `%LOCALAPPDATA%\Local API Collector`. It reuses settings and data already
+in that folder. For a portable installation elsewhere, copy your databases, site configuration,
+custom CA files and `temp_devices` into this location while stopped. Keep using the same Windows
+account for Credential Manager. The installed Grafana has its own login. The optional Streamlit
+reports remain available in the source distribution.
+
+## Seven-day retention
+
+After each scheduled collection and import, the timer removes diagnostic logs under `logs/`
+and the live and demo Grafana log directories when their last modification is more than
+168 hours old. It also removes collector-generated Wi-Fi, AP, metrics, UPS and temperature
+snapshots of that age after checking their corresponding import records in SQLite.
+Files without a matching import, unrelated files, settings and SQLite history are kept.
+
+**Back up your SQLite databases regularly.** Once older snapshots expire, `build_db.py --reset`
+can only reconstruct history from the remaining files. Stop the timer and Grafana before
+copying or replacing database files.
+
+## Portable installation and demo
+
+Download and extract the [source ZIP](https://github.com/AboutPNG/Local_API_Collector/releases/latest).
+To try the dashboards without credentials, run `python start_grafana.py --demo`.
 
 From the project directory, run `python start_grafana.py` on x64 Windows or Linux
 (Python 3.9 or later). On Windows you can also double-click `Start_Dashboard.bat`.
@@ -43,7 +75,7 @@ connections with ATTACH disabled. The launcher initializes missing schemas using
 
 ## Connect live data
 
-Existing databases appear automatically. For new data, use the Windows installer above
+Existing databases appear automatically. For a portable installation, use `Install_Dependencies.bat` on Windows
 or install the collector dependencies in a virtual environment on Linux.
 
 ```sh
@@ -98,6 +130,14 @@ Run `python -m unittest discover -s tests -v` to check the dashboards against te
 databases with empty and synthetic data (SQLite 3.38+).
 
 For the original Streamlit reports, wall displays and optional Copilot Assistant, run
-`python -m pip install -r requirements.txt` if you skipped the Windows installer. Copy
+`python -m pip install -r requirements.txt` if you skipped `Install_Dependencies.bat`. Copy
 `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`, set its separate login,
 run `python make_dashboard_cert.py` for HTTPS and launch `Start_Streamlit.bat`.
+
+## Build the installer
+
+With Python 3.10+ and NSIS 3 (`makensis` on PATH), run `python windows/build.py` from
+the project root. The build checks the embedded Python archive and pinned wheel hashes,
+then writes the executable under `dist/`. The Windows workflow installs with `/S` on a
+clean runner, checks all four data sources, verifies import and cleanup, then stops the app.
+Silent setup skips the browser and interactive source prompts.

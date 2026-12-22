@@ -47,3 +47,7 @@ desktop.ini
 
 # Local Grafana installation, credentials, dashboards and demo data
 .grafana/
+
+# Windows installer output
+dist/
+logs/

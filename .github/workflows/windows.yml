@@ -1,0 +1,33 @@
+name: Windows installer
+on:
+  push:
+    branches: [main, windows-installer]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Run collector and retention tests
+        run: python -m unittest discover -s tests -v
+      - name: Build Windows x64 setup
+        shell: pwsh
+        run: |
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (!(Test-Path "$nsis\makensis.exe")) { choco install nsis --yes --no-progress }
+          $env:Path = "$nsis;$env:Path"
+          python windows/build.py
+      - name: Install and check automatic startup, import, retention and shutdown
+        run: python windows/smoke_test.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-setup
+          path: dist/*.exe
+          if-no-files-found: error

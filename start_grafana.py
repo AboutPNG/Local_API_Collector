@@ -136,7 +136,7 @@ def secret(path):
     return path.read_text(encoding="ascii").strip()
 
 
-def run(args):
+def run(args, *, stop_event=None, on_ready=None):
     demo = args.demo
     folder = STATE / ("demo" if demo else "live")
     port = args.port or (3001 if demo else 3000)
@@ -148,6 +148,8 @@ def run(args):
             raise SystemExit(f"Port {port} unavailable. If Grafana is running open {url}, or use --port.")
     STATE.mkdir(mode=0o700, exist_ok=True)
     folder.mkdir(exist_ok=True)
+    (folder / "data").mkdir(exist_ok=True)
+    (folder / "logs").mkdir(exist_ok=True)
     binary, plugins = install()
     paths = DATABASES
     if demo:
@@ -181,19 +183,38 @@ def run(args):
         if not any(p.exists() for p in (ROOT / "master_config.json", ROOT / "central_config.json",
                                        ROOT / "librenms_config.json", ROOT / "temps_config.json")):
             print("For new data, configure your sources and run Timer.py. See README.md.", flush=True)
-    print("Press Ctrl+C to stop Grafana.", flush=True)
-    with subprocess.Popen([binary, "server"], cwd=binary.parents[1], env=env) as server:
+    if stop_event is None:
+        print("Press Ctrl+C to stop Grafana.", flush=True)
+    options = {}
+    if stop_event is not None:
+        env["GF_LOG_MODE"] = "file"
+        options.update(creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    with subprocess.Popen([binary, "server"], cwd=binary.parents[1], env=env, **options) as server:
         try:
-            if not args.no_browser:
-                for _ in range(120):
-                    if server.poll() is not None:
+            if not args.no_browser or on_ready:
+                for _ in range(240):
+                    if server.poll() is not None or (stop_event and stop_event.is_set()):
                         break
                     try:
                         with urllib.request.urlopen(url + "/api/health", timeout=1):
-                            webbrowser.open(url)
-                        break
+                            pass
                     except OSError:
                         time.sleep(0.5)
+                        continue
+                    if not args.no_browser:
+                        webbrowser.open(url)
+                    if on_ready:
+                        on_ready()
+                    break
+                else:
+                    if stop_event is not None:
+                        raise RuntimeError("Grafana failed its startup check. See .grafana/live/logs.")
+            if stop_event is not None:
+                while server.poll() is None:
+                    if stop_event.wait(1):
+                        return 0
+                raise RuntimeError(f"Grafana exited with code {server.returncode}. See .grafana/live/logs.")
             while demo and server.poll() is None:
                 try:
                     server.wait(timeout=900)

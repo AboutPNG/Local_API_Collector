@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/AboutPNG/Local_API_Collector/releases/tag/v1.1.0) — 2026-12-22
+
+- Added a per-user Windows x64 installer, embedded Python and Start menu controls for Grafana and the collectors.
+- Added first-run configuration, immediate polling and automatic startup at Windows sign-in.
+- The timer now removes diagnostic logs and imported raw snapshots older than seven days. SQLite history stays available. Back up the databases before upgrading because expired files cannot be used in a full rebuild.
+- Added Windows installation and retention tests.
+
 ## [1.0.0](https://github.com/AboutPNG/Local_API_Collector/releases/tag/v1.0.0) — 2026-12-22
 
 - Grafana is now the default web dashboard. The overview links to Aruba Master, Aruba Central, UPS and temperature dashboards.

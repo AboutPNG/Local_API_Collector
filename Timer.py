@@ -6,9 +6,13 @@ import sys
 import threading
 import time
 
+from retention import cleanup
+
 # The exact Python running this timer, and scripts by full path. A bare "python" makes Windows
 # look in the current folder first, so a planted python.exe there would be run instead.
 PYTHON = sys.executable
+if os.path.basename(PYTHON).lower() == "pythonw.exe":
+    PYTHON = os.path.join(os.path.dirname(PYTHON), "python.exe")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 POLL_MINUTES = 15
@@ -35,6 +39,7 @@ def run(cmd, timeout=COLLECT_TIMEOUT_S):
     return subprocess.run(
         cmd,
         capture_output=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -192,22 +197,26 @@ def next_poll_time(now=None):
     return now.replace(minute=next_min, second=0, microsecond=0)
 
 
-def main():
+def main(*, immediate=False, stop=None, wake=None):
+    stop = stop or threading.Event()
+    wake = wake or threading.Event()
     # The timer's own window or log file may not have every character the scripts print;
     # show a ? for those instead of stopping on them.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     print(f"Started {POLL_MINUTES} min timer", flush=True)
-    while True:
+    while not stop.is_set():
         try:
-            now = datetime.now(timezone.utc)
-            next_run = next_poll_time(now)
-            rest_time = (next_run - now).total_seconds()
-            if rest_time > 0:
-                time.sleep(rest_time)
-
+            if not immediate:
+                now = datetime.now(timezone.utc)
+                wake.wait(max(0, (next_poll_time(now) - now).total_seconds()))
+            wake.clear()
+            if stop.is_set():
+                break
+            immediate = False
             Run_Pipelines()
+            cleanup(HERE, log=_log)
         except KeyboardInterrupt:
             print("\nTimer stopped by user.", flush=True)
             break
