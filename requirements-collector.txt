@@ -1,0 +1,5 @@
+# Minimum versions include published security fixes for requests, urllib3, and cryptography.
+requests>=2.32.4
+urllib3>=2.5.0
+cryptography>=44.0.1
+keyring>=24.0

@@ -44,3 +44,6 @@ desktop.ini
 .DS_Store
 .vscode/
 .idea/
+
+# Local Grafana installation, credentials, dashboards and demo data
+.grafana/

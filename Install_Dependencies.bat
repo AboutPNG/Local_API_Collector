@@ -106,10 +106,11 @@ if "%FAILED%"=="0" (
     echo         python C_LOGS_central.py --setup
     echo         python C_LOGS_librenms.py --setup
     echo         python C_LOGS_temps.py --setup
-    echo    2. Copy .streamlit\secrets.toml.example to .streamlit\secrets.toml
-    echo       and set your dashboard login.
-    echo    3. Run  python make_dashboard_cert.py  for HTTPS.
-    echo    4. Run  python Timer.py  and  Start_Dashboard.bat.
+    echo    2. Run  python Timer.py  to poll every 15 minutes.
+    echo    3. Run  Start_Dashboard.bat  for Grafana. First launch downloads Grafana and SQLite support.
+    echo       Sign in as admin with the password in .grafana\live\initial-password.txt
+    echo       For a separate preview with sample data, run  Start_Dashboard.bat --demo
+    echo       The optional Streamlit reports use Start_Streamlit.bat - see README.md.
 ) else (
     echo  Some dependencies are NOT ready. See the messages above.
     echo  If this machine uses a web proxy, set HTTPS_PROXY first:

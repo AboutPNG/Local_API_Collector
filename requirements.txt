@@ -1,9 +1,7 @@
-# Minimum versions include published security fixes for requests, urllib3, and cryptography.
 # Install on Windows with Install_Dependencies.bat, or:  pip install -r requirements.txt
-requests>=2.32.4
-urllib3>=2.5.0
-cryptography>=44.0.1
-keyring>=24.0
+-r requirements-collector.txt
+
+# Optional Streamlit dashboard and reports
 numpy>=1.24
 pandas>=2.0
 plotly>=5.0
