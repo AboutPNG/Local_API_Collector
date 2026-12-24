@@ -1,0 +1,15 @@
+#!/bin/sh
+# Blood emits MSVC ABI COFF objects. Use LLVM-MinGW for the final link.
+set -eu
+case "$1" in
+  @*)
+    dir="$PWD/.blood/mingw"
+    lib="$dir/x86_64-w64-mingw32/lib"
+    exec clang --target=x86_64-w64-mingw32 -nostdlib -fuse-ld=lld \
+      -Wl,--stack,8388608 -Wl,--no-insert-timestamp -o "$3" .blood/msabi.o \
+      "$lib/crt2.o" "$lib/crtbegin.o" "$1" -L"$lib" -lkernel32 -lsynchronization \
+      -lbcrypt -lws2_32 -lmingw32 -lmingwex -lmoldname -lmsvcrt \
+      "$dir"/lib/clang/*/lib/windows/libclang_rt.builtins-x86_64.a \
+      -ladvapi32 -lshell32 -luser32 "$lib/crtend.o" ;;
+  *) exec clang "$@" ;;
+esac

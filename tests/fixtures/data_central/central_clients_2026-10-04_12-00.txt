@@ -1,0 +1,1 @@
+[{"macAddress":"020000000001","status":"Connected","connectedTo":"AP1","siteName":"Main"},{"macAddress":"020000000002","status":"Failed"}]

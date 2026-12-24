@@ -1,0 +1,90 @@
+namespace wireless
+
+fn invalid(reason: str) -> std.sys.IoError { std.sys.io(.Invalid, reason) }
+
+fn read(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(text) = try_text(path) else { fail invalid("Cannot read UTF-8 file $path") }
+    move text
+}
+
+fn try_text(path: str) -> Option<str> needs { std.sys.Fs } { try std.sys.Fs.read_text(path) }
+
+fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(path, text)?
+}
+
+fn env(key: str, fallback: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var(key) ?? fallback.clone()
+}
+
+// Send request bodies, credentials and SQL on stdin, never through a shell.
+fn execute(cmd: std.sys.Command, input: str) -> std.sys.Output
+    needs { std.sys.Process } fails { std.sys.IoError } {
+    let pipe = std.sys.spawn_stdin(cmd)?
+    if !input.is_empty() {
+        if (try pipe.write_all(input)) is .Err(e) {
+            std.sys.PipeChild.abort(move pipe)
+            fail e
+        }
+    }
+    std.sys.PipeChild.close(move pipe)?
+}
+
+fn run(program: str, args: Vec<str>, input: str) -> str
+    needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.timeout_ns = 120000000000
+    let out = execute(cmd, input)?
+    if out.status != .Code(0) { fail invalid("$program returned ${out.status}") }
+    out.stdout
+}
+
+fn sql(db: str, query: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(if std.os.target() is .Windows { ".\\sqlite3.exe" } else { "sqlite3" })
+    let nullfile = if std.os.target() is .Windows { "NUL" } else { "/dev/null" }
+    cmd.args = ["-batch", "-bail", "-init", nullfile, if db.starts_with(".") { "./$db" } else { db.clone() }]
+    cmd.timeout_ns = 180000000000
+    let result = execute(cmd, ".timeout 30000\n$query\n")?
+    if result.status != .Code(0) { fail invalid("SQLite ($db) ${result.stderr}") }
+    result.stdout.trim()
+}
+
+fn quote(value: str) -> str { "'${value.replace("'", "''")}'" }
+fn json(s: str) -> str { std.json.encode(s) }
+fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+fn sleep_ms(ms: i64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms)) }
+
+fn stamp() -> str needs { std.sys.Clock } fails { std.sys.IoError } {
+    std.time.format_civil(std.time.local(std.sys.Clock.wall())?, "%Y-%m-%d_%H-%M-%S")
+}
+
+fn sources() -> Vec<str> { ["master", "central", "ups", "temps"] }
+
+fn database(source: str) -> str {
+    match source {
+        "master" => "wifi_clients.db",
+        "central" => "central_clients.db",
+        _ => "$source.db",
+    }
+}
+
+fn prepare(root: str, source: str)
+    needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    let db = std.path.join(root, database(source))
+    let schema = "PRAGMA journal_mode=WAL;\nBEGIN IMMEDIATE;\n"
+    if source == "master" || source == "central" {
+        let version = sql(db, "SELECT user_version FROM pragma_user_version WHERE EXISTS(SELECT 1 FROM sqlite_master WHERE name='ingested_files');")?
+        if version == "4" {
+            let cols = sql(db, "SELECT name FROM pragma_table_info('client_sessions');")?.lines()
+            for col in ["client_name","host_name","site_name","site_id","vendor","category","device_serial","device_type","band","vlan_id","snr"] {
+                if !cols.contains(col) { schema.push("ALTER TABLE client_sessions ADD COLUMN $col TEXT;\n") }
+            }
+        } else if version != "" && version != "5" { fail invalid("Unsupported Wi-Fi schema in $db") }
+        schema.push(read("sql/schema_wifi.sql")?)
+        schema.push("PRAGMA user_version=5;\n")
+    }
+    schema.push(read("sql/schema_$source.sql")?)
+    schema.push("COMMIT;")
+    let _ = sql(db, schema)?
+}

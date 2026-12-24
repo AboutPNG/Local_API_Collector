@@ -1,0 +1,179 @@
+namespace wireless
+
+// Both the dashboard and the export use the same source queries and time bounds.
+@derive(Copy)
+struct Window { start: i64, end: i64 }
+
+fn window(args: Vec<str>) -> Window
+    needs { std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    let finish = flag(args,"--end","")?
+    let begin = flag(args,"--start","")?
+    let days=std.num.parse_i64(flag(args,"--days","1")?) ?? 0
+    if days<1 || days>36500 { fail invalid("Expected 1 to 36500 days") }
+    let end=now()
+    for date in [begin.clone(),finish.clone()] {
+        if date!="" && (try std.time.parse_date(date)) is .Err { fail invalid("Expected YYYY-MM-DD") }
+    }
+    if finish!="" { end=std.num.parse_i64(sql(":memory:","SELECT unixepoch('$finish','+1 day','utc')-1;")?) ?? 0 }
+    let start=end-days*86400
+    if begin!="" { start=std.num.parse_i64(sql(":memory:","SELECT unixepoch('$begin','utc');")?) ?? 0 }
+    if start>=end || start<=0 { fail invalid("Invalid report dates") }
+    Window { start,end }
+}
+
+fn bounds(query: str, w: Window) -> str {
+    query.replace("$$__from","${w.start*1000}").replace("$$__to","${w.end*1000}")
+}
+
+fn escape(s: str) -> str {
+    s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;").replace("'","&apos;")
+}
+
+fn columns(row: str) -> Vec<str> {
+    let c=std.json.Cursor.new(row)
+    let names=Vec.new<str>()
+    while (try c.next_field()) is .Ok(.Some(f)) { names.push(f.key_str() ?? "") }
+    move names
+}
+
+fn data_rows(source: str, query: str, w: Window, demo: bool) -> Vec<str>
+    needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    let path = if demo { std.path.join(DEMO,database(source)) } else { database(source) }
+    if !std.sys.Fs.exists(path)? { fail invalid("Missing $path — run init first") }
+    let data = sql(path,"PRAGMA query_only=1;\n.mode json\n${bounds(query,w)};\n")?
+    array(data)
+}
+
+struct Report { html: str, sheet: str, details: bool, search: str }
+
+priv fn Report.row(mut r: Report, cells: Vec<str>, header: bool, visible: bool) {
+    let tag=if header { "th" } else { "td" }
+    if visible { r.html.push("<tr>") }
+    r.sheet.push("<row>")
+    for cell in cells {
+        let text=escape(cell)
+        if visible { r.html.push("<$tag>$text</$tag>") }
+        // Inline strings keep untrusted device labels out of the formula parser.
+        let value=std.num.parse_f64(cell) ?? std.f64.NAN
+        if !header && value.is_finite() && cell.len()<16 && (cell.len()==1 || !cell.starts_with("0") || cell.starts_with("0.")) {
+            r.sheet.push("<c><v>$value</v></c>")
+        } else {
+            r.sheet.push("<c t=\"inlineStr\"><is><t>$text</t></is></c>")
+        }
+    }
+    r.sheet.push("</row>")
+    if visible { r.html.push("</tr>") }
+}
+
+fn trend(rows: Vec<str>, keys: Vec<str>) -> str {
+    if keys.len()<2 || rows.len()<2 { return "" }
+    let series=Vec.new<f64>()
+    let low=std.f64.MAX
+    let high=std.f64.MIN
+    for row in rows {
+        let n=std.num.parse_f64(field(row,keys[1])) ?? 0.0
+        series.push(n)
+        low=std.f64.min(low,n)
+        high=std.f64.max(high,n)
+    }
+    let points=""
+    for i in 0..series.len() {
+        let x=i*900/(series.len()-1)
+        let y=90-((series[i]-low)*80.0/std.f64.max(high-low,0.0001)).to_i64()
+        points.push("$x,$y ")
+    }
+    "<div class=\"legend\">${escape(keys[1])} · $low to $high</div><svg viewBox=\"0 0 900 100\"><polyline points=\"$points\" fill=\"none\" stroke=\"#087d78\" stroke-width=\"2\"/></svg>"
+}
+
+fn Report.section(mut r: Report, title: str, rows: Vec<str>, kind: str) {
+    r.html.push("<section><h2>${escape(title)}</h2>")
+    r.row([title.clone()],true,false)
+    if rows.is_empty() { r.html.push("<p>No readings in this window.</p></section>"); return }
+    let keys=columns(rows[0])
+    if kind=="timeseries" { r.html.push(trend(rows,keys)) }
+    let stat=kind=="stat"
+    if stat && !keys.is_empty() {
+        let value=field(rows[rows.len()-1],keys[keys.len()-1])
+        r.html.push("<strong>${if value=="" { "—" } else { escape(value) }}</strong>")
+    }
+    let show=!stat && kind!="timeseries"
+    if show { r.html.push("<table>") }
+    r.row(keys,true,show)
+    for i in 0..rows.len() {
+        let values=Vec.new<str>()
+        for key in keys { values.push(field(rows[i],key)) }
+        r.row(values,false,show && i<100)
+    }
+    if show { r.html.push("</table>") }
+    if show && rows.len()>100 { r.html.push("<p>First 100 rows shown. See workbook for all ${rows.len()} rows.</p>") }
+    r.html.push("</section>")
+}
+
+fn Report.add(mut r: Report, key: str, w: Window, demo: bool)
+    needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    let doc=board(key,demo)?
+    let title=field(doc,"title")
+    r.html.push("<h1>${escape(title)}</h1><p>${utc(w.start)} — ${utc(w.end)}</p><main>")
+    r.row([title.clone(),utc(w.start),utc(w.end)],true,false)
+    for panel in array(field(doc,"panels")) {
+        for target in array(field(panel,"targets")) {
+            let src=field(field(target,"datasource"),"uid").replace("collector-","")
+            let rows=data_rows(src,field(target,"rawQueryText"),w,demo)?
+            r.section(field(panel,"title"),rows,field(panel,"type"))
+        }
+    }
+    let reports=Vec.new<str>()
+    if key=="central" || key=="master" {
+        reports.push("wifi")
+        if r.details { reports.push("users") }
+    }
+    if key!="master" && key!="overview" { reports.push(key.clone()) }
+    let warn=threshold("WIFI_TEMP_WARN_F",85.0)
+    for name in reports {
+        for section in read("sql/report_$name.sql")?.split("-- ") {
+            if section.trim()=="" { continue }
+            let .Ok(pos)=try section.find("\n") else { continue }
+            let q=section[pos+1..].clone()
+                .replace("@start","datetime(${w.start},'unixepoch','localtime')")
+                .replace("@end","datetime(${w.end},'unixepoch','localtime')")
+                .replace("@warn","$warn").replace("@search",quote(r.search))
+            r.section(section[0..pos],data_rows(key,q,w,demo)?,"table")
+        }
+    }
+    r.html.push("</main>")
+}
+
+fn report(args: Vec<str>, source: str, demo: bool)
+    needs { std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let w=window(args)?
+    if demo { provision(true)? }
+    let search=flag(args,"--search","")?
+    if search.contains("\n") || search.contains("\r") { fail invalid("Expected single line search term") }
+    let r=Report { search:move search,details:args.contains("--details") || args.contains("--search"), html:read("dashboards/report.html.in")?,sheet:"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><cols><col min=\"1\" max=\"64\" width=\"25\" customWidth=\"1\"/></cols><sheetData>" }
+    let keys: Vec<str> = if source=="all" { sources() } else { [source.clone()] }
+    for key in keys {
+        if !sources().contains(key) && key!="overview" { fail invalid("Unknown source") }
+        r.add(key,w,demo)?
+        if args.contains("--compare") {
+            let previous=Window { start:w.start-(w.end-w.start)-1,end:w.start-1 }
+            r.html.push("<h3>Previous period</h3>")
+            r.add(key,previous,demo)?
+        }
+    }
+    if !std.sys.Fs.exists("reports")? { std.sys.Fs.create_dir_mode("reports",448)? }
+    let base="reports/${if demo { "demo" } else { "live" }}-$source-${stamp()?}"
+    write("$base.html","${r.html}</body></html>")?
+    write("$base.xml","${r.sheet}</sheetData></worksheet>")?
+    let workbook=read("sql/workbook.sql")?.replace("@base",base)
+    let _=sql(":memory:",workbook)?
+    std.sys.Fs.remove("$base.xml")?
+    std.sys.Stdio.write_out("Wrote $base.html and $base.xlsx\n")?
+    if args.contains("--pdf") {
+        let browser=env("WIRELESS_BROWSER","brave")
+        let output=absolute("$base.pdf")?
+        let input=absolute("$base.html")?
+        let _=run(browser,["--headless","--disable-gpu","--no-pdf-header-footer","--print-to-pdf=$output","file://$input"],"")?
+        if !std.sys.Fs.exists(output)? { fail invalid("PDF was not created") }
+        std.sys.Stdio.write_out("Wrote $base.pdf\n")?
+    }
+}

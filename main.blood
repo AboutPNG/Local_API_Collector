@@ -1,0 +1,91 @@
+namespace wireless
+
+const HELP: str = r#"Wireless API • Blood v2.0.0-blood.1
+Run from the project root.
+  wireless setup [SOURCE] [--url URL] [--user USER] [--env-only]
+  wireless start [--no-browser]         Start Grafana and the immediate timer
+  wireless stop | wake                   Stop the service or request a new poll
+  wireless cert [--name DNS] [--force]   Generate a local HTTPS certificate
+  wireless demo [--port 3001] [--no-browser]
+  wireless dashboard [--port 3000] [--no-browser]
+  wireless init [--demo]                 Prepare databases and dashboards
+  wireless import [SOURCE] [--session-gap 60]
+  wireless poll [SOURCE]                 Collect and import now
+  wireless timer [--immediate]           Run every quarter hour
+  wireless cleanup [--apply]             Preview or expire imported files and logs
+  wireless rebuild SOURCE                Reimport retained files with a database backup
+  wireless report [SOURCE] [--demo] [--days N] [--compare] [--details] [--pdf]
+  wireless ask [--demo] [--question TEXT] [--send]
+Use --https or --wall SOURCE with dashboard, start or demo.
+Sources: master, central, ups, temps. Omit SOURCE to run all four.
+"#
+
+fn flag(args: Vec<str>, key: str, default_value: str) -> str fails { std.sys.IoError } {
+    for i in 0..args.len() {
+        if args[i]==key {
+            if i+1==args.len() { fail invalid("Missing value for $key") }
+            return args[i+1].clone()
+        }
+    }
+    default_value.clone()
+}
+
+fn dispatch(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock,
+    std.sys.Stdio, std.sys.Random, std.sys.Signals, std.sys.Tty } fails { std.sys.IoError } {
+    let cmd=args.get(0) ?? "help"
+    if args.contains("--help") || args.contains("-h") { std.sys.Stdio.write_out(HELP)?; return }
+    let demo=cmd=="demo" || args.contains("--demo")
+    if demo && cmd!="demo" && cmd!="init" && cmd!="dashboard" && cmd!="report" && cmd!="ask" {
+        fail invalid("Unsupported --demo for $cmd. No live actions performed.")
+    }
+    let port=std.num.parse_u64(flag(args,"--port",if demo { "3001" } else { "3000" })?) ?? 0
+    let gap=std.num.parse_u64(flag(args,"--session-gap","60")?) ?? 0
+    if port==0 || port>65535 || gap==0 || gap>525600 { fail invalid("Invalid port or session gap") }
+    let source=if args.len()>1 && !args[1].starts_with("-") { args[1].clone() } else { flag(args,"--source","all")? }
+    match cmd {
+        "--version" | "-V" => std.sys.Stdio.write_out("Wireless API Blood 2.0.0-blood.1\n")?,
+        "help" | "-h" | "--help" => std.sys.Stdio.write_out(HELP)?,
+        "demo" | "dashboard" => serve(demo,port,args)?,
+        "start" => start(args,port,gap)?,
+        "stop" | "wake" => {
+            std.sys.Fs.make_dir_all(".state")?
+            write(if cmd=="stop" { ".state/stop" } else { ".state/poll" },"1")?
+        },
+        "init" => provision(demo)?,
+        "setup" => setup(source,args)?,
+        "cert" => certificate(args)?,
+        "report" => report(args,source,demo)?,
+        "ask" => ask(args,demo)?,
+        "timer" => {
+            if !args.contains("--managed") && std.sys.Fs.exists(".state/stop")? { std.sys.Fs.remove(".state/stop")? }
+            std.sys.Fs.with_lock("timer.db.lock",.ExclusiveNonBlocking) { timer(args.contains("--immediate"),gap)? }?
+        },
+        "cleanup" => {
+            let n=cleanup(args.contains("--apply"))?
+            std.sys.Stdio.write_out("$n eligible files\n")?
+        },
+        "rebuild" => {
+            if !sources().contains(source) { fail invalid("Specify one source for rebuild") }
+            rebuild(source,gap)?
+        },
+        "poll" | "import" => {
+            if source!="all" && !sources().contains(source) { fail invalid("Unknown source $source") }
+            if cmd=="poll" && source=="all" { cycle(gap)? }
+            else {
+                for s in sources() {
+                    if source==s || source=="all" { pipeline(s,cmd=="poll",gap)? }
+                }
+            }
+        },
+        _ => fail invalid("Unknown command. Run wireless --help"),
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock,
+    std.sys.Stdio, std.sys.Random, std.sys.Signals, std.sys.Tty } {
+    if (try dispatch(std.os.args())) is .Err(e) {
+        std.sys.Stdio.eprintln("Wireless API — ${e.kind} ${e.path}")
+        return 1
+    }
+    0
+}

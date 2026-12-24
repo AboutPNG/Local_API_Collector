@@ -1,0 +1,1 @@
+[{"MAC":"aa:00:bb:11:cc:22","AP name":"West","Essid":"Guest"}]

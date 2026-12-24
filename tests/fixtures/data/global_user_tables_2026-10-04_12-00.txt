@@ -1,0 +1,1 @@
+[{"MAC":"aa00bb11cc22","Name":"First"},{"MAC":"aa:00:bb:11:cc:22","Name":"Alex","AP name":"Lobby","Essid":"Staff","Role":"Employee"}]

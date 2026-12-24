@@ -1,0 +1,686 @@
+{
+  "uid": "collector-temps",
+  "title": "Temperatures",
+  "schemaVersion": 39,
+  "tags": [
+    "collector"
+  ],
+  "editable": false,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "1m",
+  "links": [
+    {
+      "type": "link",
+      "title": "Overview",
+      "url": "/d/collector-overview/overview",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Aruba Master",
+      "url": "/d/collector-master/master",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Aruba Central",
+      "url": "/d/collector-central/central",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "UPS",
+      "url": "/d/collector-ups/ups",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Warmest reporting",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "WITH probes AS (\n    SELECT d.device_id, d.name, d.device_group, p.ok, p.error, p.collected_at, r.ts, r.temp_f,\n           CASE WHEN r.ts IS NULL THEN 'Missing' WHEN r.ts < datetime(datetime($__to / 1000, 'unixepoch', 'localtime'), '-30 minutes') THEN 'Stale'\n                WHEN r.temp_f >= __BAD__ THEN 'Critical' WHEN r.temp_f >= __WARN__ THEN 'Warning' ELSE 'OK' END AS state\n    FROM temp_poll_status p JOIN temp_devices d USING (device_id)\n    LEFT JOIN temp_readings r ON r.device_id=p.device_id AND r.ts=(\n        SELECT max(ts) FROM temp_readings WHERE device_id=p.device_id AND ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n    WHERE p.collected_at=(SELECT max(collected_at) FROM temp_poll_status WHERE collected_at BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n) SELECT max(temp_f) FROM probes WHERE state NOT IN ('Stale','Missing')",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "fahrenheit",
+          "noValue": "—",
+          "decimals": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": __WARN__
+              },
+              {
+                "color": "#FF677E",
+                "value": __BAD__
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal"
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Warning · ≥ __WARN__ °F",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "WITH probes AS (\n    SELECT d.device_id, d.name, d.device_group, p.ok, p.error, p.collected_at, r.ts, r.temp_f,\n           CASE WHEN r.ts IS NULL THEN 'Missing' WHEN r.ts < datetime(datetime($__to / 1000, 'unixepoch', 'localtime'), '-30 minutes') THEN 'Stale'\n                WHEN r.temp_f >= __BAD__ THEN 'Critical' WHEN r.temp_f >= __WARN__ THEN 'Warning' ELSE 'OK' END AS state\n    FROM temp_poll_status p JOIN temp_devices d USING (device_id)\n    LEFT JOIN temp_readings r ON r.device_id=p.device_id AND r.ts=(\n        SELECT max(ts) FROM temp_readings WHERE device_id=p.device_id AND ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n    WHERE p.collected_at=(SELECT max(collected_at) FROM temp_poll_status WHERE collected_at BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n) SELECT sum(state='Warning') FROM probes",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Critical · ≥ __BAD__ °F",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "WITH probes AS (\n    SELECT d.device_id, d.name, d.device_group, p.ok, p.error, p.collected_at, r.ts, r.temp_f,\n           CASE WHEN r.ts IS NULL THEN 'Missing' WHEN r.ts < datetime(datetime($__to / 1000, 'unixepoch', 'localtime'), '-30 minutes') THEN 'Stale'\n                WHEN r.temp_f >= __BAD__ THEN 'Critical' WHEN r.temp_f >= __WARN__ THEN 'Warning' ELSE 'OK' END AS state\n    FROM temp_poll_status p JOIN temp_devices d USING (device_id)\n    LEFT JOIN temp_readings r ON r.device_id=p.device_id AND r.ts=(\n        SELECT max(ts) FROM temp_readings WHERE device_id=p.device_id AND ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n    WHERE p.collected_at=(SELECT max(collected_at) FROM temp_poll_status WHERE collected_at BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n) SELECT sum(state='Critical') FROM probes",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FF677E",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Stale or missing",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "WITH probes AS (\n    SELECT d.device_id, d.name, d.device_group, p.ok, p.error, p.collected_at, r.ts, r.temp_f,\n           CASE WHEN r.ts IS NULL THEN 'Missing' WHEN r.ts < datetime(datetime($__to / 1000, 'unixepoch', 'localtime'), '-30 minutes') THEN 'Stale'\n                WHEN r.temp_f >= __BAD__ THEN 'Critical' WHEN r.temp_f >= __WARN__ THEN 'Warning' ELSE 'OK' END AS state\n    FROM temp_poll_status p JOIN temp_devices d USING (device_id)\n    LEFT JOIN temp_readings r ON r.device_id=p.device_id AND r.ts=(\n        SELECT max(ts) FROM temp_readings WHERE device_id=p.device_id AND ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n    WHERE p.collected_at=(SELECT max(collected_at) FROM temp_poll_status WHERE collected_at BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n) SELECT sum(state IN ('Stale','Missing')) FROM probes",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": 1
+              },
+              {
+                "color": "#FF677E",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal"
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Temperature by probe",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "SELECT unixepoch(ts,'utc') AS time,\n                  d.name || ' · ' || d.device_id AS probe, temp_f AS Temperature\n                  FROM temp_readings JOIN temp_devices d USING (device_id)\n                  WHERE ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') ORDER BY time,probe",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "fahrenheit",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": __WARN__
+              },
+              {
+                "color": "#FF677E",
+                "value": __BAD__
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 9
+      }
+    },
+    {
+      "type": "table",
+      "title": "Probes · latest poll",
+      "description": "Stale means no reading within 30 minutes of the range end.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "WITH probes AS (\n    SELECT d.device_id, d.name, d.device_group, p.ok, p.error, p.collected_at, r.ts, r.temp_f,\n           CASE WHEN r.ts IS NULL THEN 'Missing' WHEN r.ts < datetime(datetime($__to / 1000, 'unixepoch', 'localtime'), '-30 minutes') THEN 'Stale'\n                WHEN r.temp_f >= __BAD__ THEN 'Critical' WHEN r.temp_f >= __WARN__ THEN 'Warning' ELSE 'OK' END AS state\n    FROM temp_poll_status p JOIN temp_devices d USING (device_id)\n    LEFT JOIN temp_readings r ON r.device_id=p.device_id AND r.ts=(\n        SELECT max(ts) FROM temp_readings WHERE device_id=p.device_id AND ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n    WHERE p.collected_at=(SELECT max(collected_at) FROM temp_poll_status WHERE collected_at BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n)\n                  SELECT name AS Probe, device_group AS \"Group\", state AS State, temp_f AS Reading,\n                  ts AS \"Sample (local)\", CASE ok WHEN 1 THEN 'OK' ELSE 'Failed' END AS Poll,\n                  error AS Error, collected_at AS \"Polled (local)\" FROM probes\n                  ORDER BY state='OK', temp_f DESC",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "—",
+          "custom": {
+            "filterable": true,
+            "align": "auto",
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Online": {
+                        "color": "#56CD87",
+                        "index": 0
+                      },
+                      "OK": {
+                        "color": "#56CD87",
+                        "index": 1
+                      },
+                      "Offline": {
+                        "color": "#FF677E",
+                        "index": 2
+                      },
+                      "Critical": {
+                        "color": "#FF677E",
+                        "index": 3
+                      },
+                      "Warning": {
+                        "color": "#FFB357",
+                        "index": 4
+                      },
+                      "Stale": {
+                        "color": "#FFB357",
+                        "index": 5
+                      },
+                      "Unknown": {
+                        "color": "#FFB357",
+                        "index": 6
+                      },
+                      "Missing": {
+                        "color": "#FFB357",
+                        "index": 7
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Reading"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "fahrenheit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Polled (local)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 178
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Sample (local)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 178
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 9
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Probe polls",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "SELECT unixepoch(collected_at,'utc') AS time,\n               sum(ok=1) AS Answered, sum(ok=0) AS Failed FROM temp_poll_status\n               WHERE collected_at BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') GROUP BY collected_at ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Answered"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#56CD87"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF677E"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Peak temperatures in range",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "SELECT d.name AS Probe,\n               round(max(temp_f),1) AS \"High °F\", round(avg(temp_f),1) AS \"Avg °F\",\n               sum(temp_f >= __WARN__) AS \"Hot samples\" FROM temp_readings JOIN temp_devices d USING(device_id)\n               WHERE ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') GROUP BY device_id ORDER BY max(temp_f) DESC",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "—",
+          "custom": {
+            "filterable": true,
+            "align": "auto",
+            "minWidth": 80
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}

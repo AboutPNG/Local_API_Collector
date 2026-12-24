@@ -1,0 +1,1 @@
+{"devices":[{"device_id":1,"status":1,"availability":[{"duration":86400,"availability_perc":99}],"sensors":[{"sensor_id":42,"sensor_class":"temperature","sensor_current":22}]},{"device_id":2,"status":0}]}

@@ -1,0 +1,120 @@
+namespace wireless
+
+const MONITOR: str = "/network-monitoring/v1"
+const USAGE: str = "central_api_usage.json"
+
+fn pages(mut a: Api, path: str, params: str, offset: bool) -> Vec<str>
+    needs { std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    let rows = Vec.new<str>()
+    let seen = Set.new<str>()
+    let cursor = ""
+    let previous = ""
+    let size: u64 = if path.ends_with("/radios") { 100 } else { 1000 }
+    for page in 0..1000 {
+        let suffix = if offset { "&offset=${rows.len()}" } else { cursor.clone() }
+        let reply = a.get("$MONITOR/$path?limit=$size$params$suffix")?
+        let items = if reply.starts_with("[") { reply.clone() } else { field(reply,"items") }
+        if reply=="null" || (reply=="{}" && path.ends_with("/radios")) { return move rows }
+        if !items.starts_with("[") { fail invalid("Expected items in Central $path") }
+        if offset && items==previous { return move rows }
+        let batch = array(items)
+        let n = batch.len()
+        for item in move batch { rows.push(move item) }
+        if offset {
+            if n==0 || rows.len()>=number(reply,"total",999999999) { return move rows }
+            if page>=19 && field(reply,"total")=="" { fail invalid("No total in Central site pagination") }
+            previous = move items
+        } else {
+            let next = field(reply,"next")
+            if next=="" { return move rows }
+            cursor="&next=${encoded(next)}"
+            if !seen.insert(move next) { fail invalid("Repeated Central pagination cursor") }
+        }
+    }
+    fail invalid("Central pagination limit")
+}
+
+fn utc(seconds: i64) -> str {
+    std.time.format_rfc3339(std.time.Timestamp { ns:seconds*1000000000 })
+}
+
+fn sweep_due(left: u64, polls: u64, devices: u64, elapsed: i64) -> bool {
+    if devices==0 || left<devices { return false }
+    let sweeps = left/devices
+    let interval = 1+(polls-1)/sweeps
+    elapsed >= interval.to_i64()*900-450
+}
+
+fn central(mut a: Api, timestamp: str)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let id = credential("CENTRAL_CLIENT_ID","ArubaCentralCollector","client_id")?
+    let key = credential("CENTRAL_CLIENT_SECRET","ArubaCentralCollector","client_secret")?
+    let url = option(a.cfg,"token_url","https://sso.common.cloud.hpe.com/as/token.oauth2")
+    if !safe_url(url,false) { fail invalid("Invalid token URL") }
+    let form = "grant_type=client_credentials&client_id=${encoded(id)}&client_secret=${encoded(key)}"
+    let auth = a.request(.{url:url,method:"POST",body:form,mime:"application/x-www-form-urlencoded"})?
+    let token = field(auth,"access_token")
+    if token=="" { fail invalid("Missing Central access token") }
+    a.auth="Authorization: Bearer $token"
+    a.gap=200
+    let started=now()
+    let end=utc(started)
+    let day=end[0..10]
+    let usage=try_text(USAGE) ?? "{}"
+    let used=if field(usage,"day")==day { number(usage,"calls",0) } else { 0 }
+    let limit=std.num.min(number(a.cfg,"daily_call_limit",5000),10000000)
+    let reserve=std.num.max(limit/10,number(a.cfg,"rate_limit_reserve",100))
+    a.calls=0
+    a.limit=limit-std.num.min(used,limit)
+    let last=std.time.parse_rfc3339(field(usage,"last_radio_sweep")) ?? std.time.Timestamp { ns:0 }
+    let sweep=field(usage,"last_radio_sweep")
+    let top_end=field(usage,"last_top_clients_end")
+    let filter=option(a.cfg,"client_filter","status eq 'Connected' and clientConnectionType eq 'Wireless'")
+    let clients=try pages(mut a,"clients","&filter=${encoded(filter)}&sort=macAddress%20asc",false)
+    let metrics=Vec.new<str>()
+    let aps=pages(mut a,"aps","",false) ?? []
+    metrics.push("\"aps\":${list_json(aps)}")
+    let sites=pages(mut a,"sites-client-health","",true) ?? []
+    metrics.push("\"sites_client_health\":${list_json(sites)}")
+    let window=encoded("timestamp gt ${utc(started-1800)} and timestamp lt $end")
+    let n=std.num.clamp(number(a.cfg,"top_clients",100),1,100)
+    let start=if top_end!="" && top_end<end && top_end>=utc(started-86400) { top_end.clone() } else { utc(started-900) }
+    let paths: Vec<str> = ["tenant-client-health","client-onboarding-score","clients-usage?filter=$window","clients-topn-usage?start-at=${encoded(start)}&end-at=${encoded(end)}&limit=$n"]
+    let keys: Vec<str> = ["tenant_client_health","onboarding","usage","top_clients"]
+    for i in 0..paths.len() {
+        let response=a.get("$MONITOR/${paths[i]}") ?? ""
+        if !response.starts_with("{") { std.sys.Stdio.eprintln("Central missing ${keys[i]}"); continue }
+        let section=if i==3 { list_json(array(field(response,"items"))) } else { response.clone() }
+        if i==3 { top_end=end.clone() }
+        metrics.push("${json(keys[i])}:$section")
+    }
+    let serials=Vec.new<str>()
+    for ap in aps {
+        let serial=field(ap,"serialNumber")
+        if serial!="" && std.text.lower(field(ap,"status"))!="offline" { serials.push(move serial) }
+    }
+    let polls=(96-(started%86400)/900).to_u64()
+    let keep=std.num.min(reserve,limit)+polls*a.calls
+    let spare=a.limit-std.num.min(keep,a.limit)
+    if field(a.cfg,"collect_radios")!="false" && sweep_due(spare,polls,serials.len(),started-last.ns/1000000000) {
+        let deadline=started+std.num.min(number(a.cfg,"max_radio_seconds",600),660).to_i64()
+        let radios=Vec.new<str>()
+        for serial in serials {
+            if now()>=deadline || a.calls>=a.limit { break }
+            for row in pages(mut a,"aps/${encoded(serial)}/radios","",false) ?? [] {
+                if row.ends_with("}") && row!="{}" {
+                    let safe=select_fields(row,"radioNumber band channel bandwidth status channelUtilization txUtilization rxUtilization nonWifiInterference noiseFloor retries drops channelQuality clientCount")
+                    if safe!="{}" { radios.push("{\"serialNumber\":${json(serial)},${safe[1..]}") }
+                }
+            }
+        }
+        metrics.push("\"radios\":${list_json(radios)}")
+        sweep=end.clone()
+    }
+    write(USAGE,"{\"day\":\"$day\",\"calls\":${used+a.calls},\"last_radio_sweep\":${json(sweep)},\"last_top_clients_end\":${json(top_end)}}")?
+    if clients is .Ok(rows) { snapshot("data_central","central_clients_$timestamp.txt",list_json(rows))? }
+    if !aps.is_empty() || metrics.len()>2 {
+        snapshot("data_central/metrics","central_metrics_$timestamp.json","{${std.text.join(metrics,",")}}")?
+    }
+    if clients is .Err(error) { fail error }
+}

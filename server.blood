@@ -1,0 +1,88 @@
+namespace wireless
+
+fn install_archive(plugin: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let windows = std.os.target() is .Windows
+    let platform = if windows { "windows" } else { "linux" }
+    let target = if plugin { PLUGINS } else { HOME }
+    if std.sys.Fs.exists(target)? { return }
+    let url = if plugin { "https://grafana.com/api/plugins/$PLUGIN/versions/4.1.3/download" }
+              else { "https://dl.grafana.com/grafana/release/13.4.1/grafana_13.4.1_50820429376_${platform}_amd64.tar.gz" }
+    let sha = if plugin { "bab71b796ecbb230bfe0fa66c32cde8693f4e014db24724c9c14702ff653d7ee" }
+              else if windows { "01e7d5df278d1da4d50d26c22dc32d384723cdde177685500e3e2d8fe56a5dbc" }
+              else { "b5b19a018c5cd20bb94b6fdbe248a1572a04a51b060e9cf4ee16275ccc8f32ba" }
+    let file = if plugin { ".grafana/plugin.zip" } else { ".grafana/server.tar.gz" }
+    std.sys.Stdio.write_out("Downloading $url\n")?
+    let cmd = std.sys.command("curl")
+    cmd.args=["-q","--proto","=https","--proto-redir","=https","-fsSL","--max-time","1200","-o",file.clone(),url.clone()]
+    if execute(cmd,"")?.status != .Code(0) { fail invalid("Grafana download failed") }
+    let hash = if windows { run("certutil",["-hashfile",file.clone(),"SHA256"],"")? }
+               else { run("sha256sum",[file.clone()],"")? }
+    if !hash.contains(sha) { fail invalid("Download checksum mismatch") }
+    let tmp = "$target.unpack"
+    std.sys.Fs.create_dir_mode(tmp,448)?
+    if plugin && !windows {
+        let _ = run("unzip",["-q",file.clone(),"-d",tmp.clone()],"")?
+        let _ = run("chmod",["755","$tmp/$PLUGIN/gpx_sqlite-datasource_linux_amd64"],"")?
+    } else {
+        let _ = run("tar",["-xf",file.clone(),"-C",tmp.clone()],"")?
+    }
+    if plugin { std.sys.Fs.rename(tmp,target)? }
+    else { std.sys.Fs.rename("$tmp/grafana-13.4.1",target)? }
+    std.sys.Fs.remove(file)?
+}
+
+fn open_browser(url: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    if std.os.target() is .Windows {
+        let _ = run("rundll32.exe",["url.dll,FileProtocolHandler",url.clone()],"")?
+    } else { let _ = run("xdg-open",[url.clone()],"")? }
+}
+
+fn serve(demo: bool, port: u64, args: Vec<str>)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env, std.sys.Random, std.sys.Signals }
+    fails { std.sys.IoError } {
+    let scheme = if args.contains("--https") { "https" } else { "http" }
+    let url = "$scheme://127.0.0.1:$port"
+    let wall=flag(args,"--wall","")?
+    if wall!="" && wall!="overview" && !sources().contains(wall) { fail invalid("Invalid wall dashboard") }
+    let page = if wall=="" { url.clone() } else { "$url/d/collector-$wall/$wall?kiosk" }
+    let health: Vec<str> = ["-q","-fsS","--noproxy","*","--max-time","2","$url/api/health"]
+    if scheme=="https" {
+        health.push("--cacert")
+        health.push(".state/dashboard_cert.pem")
+    }
+    if (try run("curl",health,"")) is .Ok { fail invalid("Port $port in use") }
+    provision(demo)?
+    install_archive(false)?
+    install_archive(true)?
+    let cmd = grafana_command(demo,port,scheme)?
+    let server = std.sys.spawn_io(cmd,.{stdin:.Null,stdout:.Inherit,stderr:.Inherit,own_group:true,reset_sigpipe:true})?
+    let watch = std.sys.Signals.open([.Int,.Term]) ?? {
+        std.sys.IoChild.abort(move server)
+        fail invalid("Cannot watch shutdown signals")
+    }
+    let started = false
+    let result = try {
+        let refresh = now()+900
+        let deadline = now()+90
+        loop {
+            if server.try_wait()?.is_some() { fail invalid("Grafana stopped unexpectedly. Check its log.") }
+            if !started {
+                if (try run("curl",health,"")) is .Ok {
+                    started = true
+                    std.sys.Stdio.write_out("Grafana ready at $url — Ctrl+C to stop\n")?
+                    if !demo { std.sys.Stdio.write_out("Sign in as admin with .grafana/live/initial-password.txt\n")? }
+                    if !args.contains("--no-browser") {
+                        if (try open_browser(page)) is .Err { std.sys.Stdio.eprintln("Open $page in your browser") }
+                    }
+                } else if now()>deadline { fail invalid("Grafana startup timed out") }
+            }
+            if args[0]=="start" && (std.sys.Fs.exists(".state/stop") ?? false) { break }
+            if demo && now()>=refresh { demo_data(DEMO)?; refresh=now()+900 }
+            if std.sys.Signals.wait(watch,.Some(500000000))?.is_some() { break }
+        }
+        ""
+    } catch { std.sys.IoError { path,.. } => path.clone() }
+    std.sys.IoChild.abort(move server)
+    std.sys.Signals.close(move watch)?
+    if result!="" { fail invalid(result) }
+}

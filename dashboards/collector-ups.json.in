@@ -1,0 +1,892 @@
+{
+  "uid": "collector-ups",
+  "title": "UPS",
+  "schemaVersion": 39,
+  "tags": [
+    "collector"
+  ],
+  "editable": false,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "1m",
+  "links": [
+    {
+      "type": "link",
+      "title": "Overview",
+      "url": "/d/collector-overview/overview",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Aruba Master",
+      "url": "/d/collector-master/master",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Aruba Central",
+      "url": "/d/collector-central/central",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Temperatures",
+      "url": "/d/collector-temps/temps",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Online",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT sum(is_up IS 1) FROM ups_status WHERE snapshot_ts = (SELECT max(snapshot_ts) FROM ups_status WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#B19AFF"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal"
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Offline",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT sum(is_up IS 0) FROM ups_status WHERE snapshot_ts = (SELECT max(snapshot_ts) FROM ups_status WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FF677E",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Unknown",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT sum(is_up IS NULL) FROM ups_status WHERE snapshot_ts = (SELECT max(snapshot_ts) FROM ups_status WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": 1
+              },
+              {
+                "color": "#FF677E",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "LibreNMS · poll age",
+      "description": "Live age regardless of time range. Check Timer.py after 30 min.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT (unixepoch('now') - unixepoch(max(snapshot_ts), 'utc')) / 60 AS age FROM ups_status",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": 30
+              },
+              {
+                "color": "#FF677E",
+                "value": 60
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "Awaiting poll",
+                  "color": "#A7B4C9"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 22
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "UPS availability · device counts",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT unixepoch(snapshot_ts, 'utc') AS time, sum(is_up IS 1) AS Online, sum(is_up IS 0) AS Offline,\n                sum(is_up IS NULL) AS Unknown FROM ups_status WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') GROUP BY snapshot_ts ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Online"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#56CD87"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Offline"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF677E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FFB357"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Offline polls in range",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT name AS UPS, count(*) AS Polls,\n              max(snapshot_ts) AS \"Last down (local)\" FROM ups_status WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') AND is_up=0\n              GROUP BY device_id,name ORDER BY Polls DESC",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "—",
+          "custom": {
+            "filterable": true,
+            "align": "auto",
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last down (local)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 178
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "UPS inventory · latest poll",
+      "description": "Availability percentages come from LibreNMS.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT name AS UPS, location AS Location,\n             CASE is_up WHEN 1 THEN 'Online' WHEN 0 THEN 'Offline' ELSE 'Unknown' END AS State,\n             status_reason AS Reason, uptime_s AS Uptime, avail_1d AS \"1 day\", avail_7d AS \"7 days\",\n             avail_30d AS \"30 days\", snapshot_ts AS \"Polled (local)\" FROM ups_status\n             WHERE snapshot_ts = (SELECT max(snapshot_ts) FROM ups_status WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime')) ORDER BY is_up IS 1, name",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "—",
+          "custom": {
+            "filterable": true,
+            "align": "auto",
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Online": {
+                        "color": "#56CD87",
+                        "index": 0
+                      },
+                      "OK": {
+                        "color": "#56CD87",
+                        "index": 1
+                      },
+                      "Offline": {
+                        "color": "#FF677E",
+                        "index": 2
+                      },
+                      "Critical": {
+                        "color": "#FF677E",
+                        "index": 3
+                      },
+                      "Warning": {
+                        "color": "#FFB357",
+                        "index": 4
+                      },
+                      "Stale": {
+                        "color": "#FFB357",
+                        "index": 5
+                      },
+                      "Unknown": {
+                        "color": "#FFB357",
+                        "index": 6
+                      },
+                      "Missing": {
+                        "color": "#FFB357",
+                        "index": 7
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Uptime"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "1 day"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "7 days"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "30 days"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Polled (local)"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 178
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 24,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "UPS temperature",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT unixepoch(s.snapshot_ts, 'utc') AS time,\n            u.name || ' / ' || coalesce(s.descr, s.sensor_class) || ' #' || s.sensor_id AS sensor, s.value AS Reading\n            FROM ups_sensors s JOIN ups_status u USING (snapshot_ts,device_id)\n            WHERE s.snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') AND s.sensor_class='temperature' ORDER BY time,sensor",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Humidity",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT unixepoch(s.snapshot_ts, 'utc') AS time,\n            u.name || ' / ' || coalesce(s.descr, s.sensor_class) || ' #' || s.sensor_id AS sensor, s.value AS Reading\n            FROM ups_sensors s JOIN ups_status u USING (snapshot_ts,device_id)\n            WHERE s.snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') AND s.sensor_class='humidity' ORDER BY time,sensor",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "table",
+      "title": "Sensor limits · latest poll",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT u.name AS UPS, s.descr AS Sensor,\n               CASE s.sensor_class WHEN 'temperature' THEN '°C' WHEN 'humidity' THEN '%' ELSE s.sensor_class END AS Unit,\n               round(value,1) AS Reading, CASE WHEN value IS NULL THEN 'Missing'\n                   WHEN value>limit_high OR value<limit_low THEN 'Critical'\n                   WHEN value>warn_high OR value<warn_low THEN 'Warning' ELSE 'OK' END AS State,\n               warn_high AS \"Warn above\", limit_high AS \"High limit\", warn_low AS \"Warn below\", limit_low AS \"Low limit\"\n               FROM ups_sensors s JOIN ups_status u USING (device_id,snapshot_ts)\n               WHERE s.snapshot_ts = (SELECT max(snapshot_ts) FROM ups_status WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime')) ORDER BY State='OK', UPS",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "—",
+          "custom": {
+            "filterable": true,
+            "align": "auto",
+            "minWidth": 80
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "State"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "Online": {
+                        "color": "#56CD87",
+                        "index": 0
+                      },
+                      "OK": {
+                        "color": "#56CD87",
+                        "index": 1
+                      },
+                      "Offline": {
+                        "color": "#FF677E",
+                        "index": 2
+                      },
+                      "Critical": {
+                        "color": "#FF677E",
+                        "index": 3
+                      },
+                      "Warning": {
+                        "color": "#FFB357",
+                        "index": 4
+                      },
+                      "Stale": {
+                        "color": "#FFB357",
+                        "index": 5
+                      },
+                      "Unknown": {
+                        "color": "#FFB357",
+                        "index": 6
+                      },
+                      "Missing": {
+                        "color": "#FFB357",
+                        "index": 7
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 8
+      }
+    }
+  ]
+}

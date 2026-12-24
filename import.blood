@@ -1,0 +1,185 @@
+namespace wireless
+
+struct Feed { source: str, dir: str, prefix: str, ext: str, kind: str, ledger: str }
+
+fn feeds() -> Vec<Feed> {
+    [
+        Feed { source:"master",dir:"data",prefix:"global_user_tables_",ext:".txt",kind:"wifi",ledger:"ingested_files" },
+        Feed { source:"master",dir:"data/ap_status",prefix:"master_aps_",ext:".json",kind:"master",ledger:"ingested_ap_files" },
+        Feed { source:"central",dir:"data_central",prefix:"central_clients_",ext:".txt",kind:"wifi",ledger:"ingested_files" },
+        Feed { source:"central",dir:"data_central/metrics",prefix:"central_metrics_",ext:".json",kind:"central",ledger:"ingested_metric_files" },
+        Feed { source:"ups",dir:"data_librenms",prefix:"ups_",ext:".json",kind:"ups",ledger:"ingested_ups_files" },
+        Feed { source:"temps",dir:"data_temps",prefix:"temps_",ext:".json",kind:"temps",ledger:"ingested_temp_files" },
+    ]
+}
+
+// Same session columns for both APIs. A missing value never erases the last observation.
+fn wifi_query(template: str, central: bool, gap: u64) -> str {
+    let names = "name ip ap_name essid bssid current_switch auth phy profile roaming role type user_type client_name host_name site_name site_id vendor category device_serial device_type band vlan_id snr".split(" ")
+    let keys = if central {
+        "userName|ipv4|connectedTo|wlanName|bssid||authenticationType|phyType|||role|clientOperatingSystem|clientConnectionType|clientName|hostName|siteName|siteId|clientVendor|clientCategory|connectedDeviceSerial|connectedDeviceType|wirelessBand|vlanId|snr".split("|")
+    } else {
+        "Name|IP|AP name|Essid|Bssid|Current switch|Auth|Phy|Profile|Roaming|Role|Type|User Type".split("|")
+    }
+    let cols = Vec.new<str>()
+    let updates = Vec.new<str>()
+    for i in 0..names.len() {
+        let name = names[i]
+        let key = keys.get(i) ?? ""
+        let field = if key == "" { "NULL" } else { "trim(raw->>'$key')" }
+        let clean = "CASE WHEN lower($field) NOT IN ('','none','null','n/a') THEN $field END"
+        if central && name == "ip" { clean = "coalesce($clean,nullif(trim(raw->>'ipv6'),''))" }
+        cols.push("$clean AS $name")
+        updates.push("$name=coalesce(excluded.$name,client_sessions.$name)")
+    }
+    let connected = if central { "coalesce(j.value->>'status','Connected')='Connected'" } else { "1" }
+    template.replace("@mac",if central { "macAddress" } else { "MAC" })
+        .replace("@connected",connected).replace("@gap","$gap")
+        .replace("@columns",std.text.join(cols,",")).replace("@names",std.text.join(names,","))
+        .replace("@updates",std.text.join(updates,","))
+}
+
+fn import_query(feed: Feed, gap: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let q = read("sql/import_${feed.kind}.sql")?
+    if feed.kind == "wifi" { return wifi_query(q,feed.source=="central",gap) }
+    for k in ["cpuUtilization","memoryUtilization","channelUtilization","txUtilization","rxUtilization","nonWifiInterference","retries","drops","channelQuality"] {
+        let v = "cast(value->>'$k' AS REAL)"
+        q = q.replace("@pct($k)", "CASE WHEN trim(value->>'$k') GLOB '[0-9]*' AND $v>=0 THEN $v END")
+    }
+    q.replace("@time",read("sql/api_time.sql")?)
+}
+
+fn digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for b in s.chars() { if b < 48 || b > 57 { return false } }
+    true
+}
+
+// Accept both the timestamped exports and compact legacy filenames.
+fn file_time(name: str) -> Option<str> {
+    let raw = ""
+    for b in name.chars() {
+        if b >= 48 && b <= 57 {
+            raw.push("${b - 48}")
+            if raw.len() == 14 { break }
+        } else if b != 45 && b != 95 && b != 58 && b != 84 && b != 32 {
+            if raw.len() >= 12 { break }
+            raw = ""
+        }
+    }
+    if raw.len()==12 { raw.push("00") }
+    if raw.len()!=14 { return .None }
+    let date = "${raw[0..4]}-${raw[4..6]}-${raw[6..8]}"
+    let time = "${raw[8..10]}:${raw[10..12]}:${raw[12..14]}"
+    if (try std.time.parse_rfc3339("${date}T${time}Z")) is .Err { return .None }
+    .Some("$date $time")
+}
+
+fn folder_ok(dir: str) -> bool needs { std.sys.Fs } {
+    let path = ""
+    for part in dir.split("/") {
+        path = std.path.join(path, part)
+        let .Ok(info) = try std.sys.Fs.stat(path) else { return false }
+        if info.kind != .Dir { return false }
+    }
+    true
+}
+
+struct Job { name: str, when: str, db: str }
+
+fn import_file(feed: Feed, job: Job, query: str)
+    needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError } {
+    let name=job.name
+    let when=job.when
+    let path = std.path.join(feed.dir,name)
+    let info = std.sys.Fs.stat(path)?
+    if info.kind != .File || name.contains("\n") || name.contains("\r") { fail invalid("Unsafe input path") }
+    let db = job.db
+    let header = "BEGIN IMMEDIATE;\nCREATE TEMP TABLE checks(ok INTEGER NOT NULL CHECK(ok=1));\n"
+    header.push("CREATE TEMP TABLE input AS SELECT ${quote(name)} file,${info.len} size,${quote(when)} ts,datetime('now','localtime') loaded,cast(readfile(${quote(path)}) AS TEXT) body;\n")
+    header.push("INSERT INTO checks SELECT length(cast(body AS BLOB))=size FROM input;\n")
+    header.push("UPDATE input SET body=ltrim(body,char(65279));\n")
+    if feed.kind=="wifi" {
+        header.push("UPDATE input SET body='['||rtrim(body,','||char(32,9,10,13))||']' WHERE NOT json_valid(body);\n")
+    }
+    header.push("INSERT INTO checks SELECT json_valid(body) FROM input;\n")
+    if feed.kind=="temps" {
+        header.push("UPDATE input SET ts=coalesce(datetime(body->>'collected_at'),ts);\n")
+    }
+    header.push(query)
+    header.push("\nCOMMIT;")
+    let _ = sql(db,header)?
+}
+
+fn scan(feed: Feed, prefix: str, done: Set<str>, mut files: Vec<str>)
+    needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = std.path.join(feed.dir,prefix)
+    for item in std.sys.Fs.list(dir)? {
+        let name="$prefix${item.name}"
+        if item.kind==.Dir && feed.kind=="wifi" {
+            scan(feed,"$name/",done,mut files)?
+            continue
+        }
+        if item.kind != .File || !name.ends_with(feed.ext) || done.contains(name) { continue }
+        if feed.kind!="wifi" && !name.starts_with(feed.prefix) { continue }
+        let modified = std.sys.Fs.stat(std.path.join(feed.dir,name))?.modified
+        let when = file_time(item.name) ?? std.time.format_civil(std.time.local(modified)?, "%Y-%m-%d %H:%M:%S")
+        files.push("$when/$name")
+    }
+}
+
+fn ingest_into(root: str, source: str, gap: u64) -> u64
+    needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    prepare(root,source)?
+    let target=std.path.join(root,database(source))
+    let count: u64 = 0
+    let failed: u64 = 0
+    for feed in feeds() {
+        if feed.source != source || !folder_ok(feed.dir) { continue }
+        let done = Set.new<str>()
+        for name in sql(target,"SELECT file_path FROM ${feed.ledger};")?.lines() {
+            let _ = done.insert(name.clone())
+        }
+        let files = Vec.new<str>()
+        scan(feed,"",done,mut files)?
+        files.sort()
+        let query = import_query(feed,gap)?
+        for file in files {
+            match try import_file(feed,.{name:file[20..].clone(),when:file[0..19].clone(),db:target.clone()},query) {
+                .Ok(_) => { count += 1 },
+                .Err(e) => { failed += 1; std.sys.Stdio.eprintln("Skipped $file — ${e.path}") },
+            }
+        }
+    }
+    if failed>0 { fail invalid("$source imported $count files, $failed failed") }
+    count
+}
+
+fn ingest(source: str, gap: u64) -> u64
+    needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    ingest_into(".",source,gap)?
+}
+
+// A failed rebuild leaves the existing database intact. Preserve its predecessor
+// because retention may already have retired some of the historical inputs.
+fn rebuild(source: str, gap: u64)
+    needs { std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let db=database(source)
+    std.sys.Fs.with_lock("$db.lock",.ExclusiveNonBlocking) {
+        let root=".state/rebuild-$source-${stamp()?}"
+        std.sys.Fs.make_dir_all(".state")?
+        std.sys.Fs.create_dir_mode(root,448)?
+        let count=ingest_into(root,source,gap)?
+        if count==0 { fail invalid("No snapshots for $source") }
+        let fresh=std.path.join(root,db)
+        if sql(fresh,"PRAGMA integrity_check;")?!="ok" { fail invalid("Rebuilt database failed integrity check") }
+        if std.sys.Fs.exists(db)? {
+            if std.sys.Fs.stat(db)?.kind!=.File || std.sys.Fs.exists("$db-wal")? || std.sys.Fs.exists("$db-shm")? {
+                fail invalid("Stop readers and checkpoint the database before rebuilding")
+            }
+            let _=std.sys.Fs.copy_file(db,"$root/previous.db")?
+        }
+        std.sys.Fs.rename(fresh,db)?
+        std.sys.Stdio.write_out("$source rebuilt from $count snapshots. Backup directory $root\n")?
+    }?
+}

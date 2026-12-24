@@ -1,0 +1,105 @@
+namespace wireless
+
+// Only aggregate numeric values are eligible to leave the machine.
+// The prompt preview is local unless --send is explicitly supplied.
+fn scrub(question: str) -> str {
+    let words=Vec.new<str>()
+    let redact=false
+    for word in question.replace("\n"," ").replace("\t"," ").split(" ") {
+        if word=="" { continue }
+        let flagged=redact || word.contains("@") || word.contains("\\") || word.contains("=") || word.contains(":") || word.contains("/") || word.contains(".") && word.split(".").len()>2
+        let digits_in_word: u64=0
+        let hex=true
+        for b in word.chars() {
+            if b>=48 && b<=57 { digits_in_word+=1 }
+            if b>=128 || !std.text.is_ascii_hexdigit(b.to_u8()) { hex=false }
+        }
+        let lower=std.text.lower(word).replace(":","")
+        let labels: Vec<str> = ["username","user","hostname","email","password","token","secret","account","mac","ip","phone"]
+        redact=labels.contains(lower)
+        if flagged || digits_in_word>=3 || (hex && word.len()==12) { words.push("[redacted]") }
+        else { words.push(word.clone()) }
+    }
+    std.text.join(words," ")
+}
+
+fn context(w: Window, demo: bool) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let queries: Vec<str> = [
+        "SELECT count(*) polls,max(clients) peak,round(avg(clients),1) average FROM snapshots",
+        "SELECT count(*) polls,max(clients) peak,round(avg(clients),1) average FROM snapshots",
+        "SELECT count(DISTINCT device_id) devices,sum(is_up=0) offline_polls,round(avg(is_up)*100,2) availability FROM ups_status",
+        "SELECT count(DISTINCT device_id) probes,round(max(temp_f),1) peak_f,round(avg(temp_f),1) mean_f FROM temp_readings",
+    ]
+    let items=Vec.new<str>()
+    for src in sources() {
+        let col=if src=="temps" { "ts" } else { "snapshot_ts" }
+        let q="${queries[items.len()]} WHERE unixepoch($col,'utc') BETWEEN ${w.start} AND ${w.end}"
+        let rows=data_rows(src,q,w,demo)?
+        items.push("${json(src)}:${rows.get(0) ?? "{}"}")
+    }
+    "{${std.text.join(items,",")}}"
+}
+
+fn card_text(card: str, depth: u64) -> str {
+    if depth>=10 { return "" }
+    let text=field(card,"text")
+    for key in ["body","items","columns"] {
+        for child in array(field(card,key)) { text.push("\n${card_text(child,depth+1)}") }
+    }
+    text.trim()
+}
+
+fn ask(args: Vec<str>, demo: bool)
+    needs { std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    if demo { provision(true)? }
+    let question=scrub(flag(args,"--question","Summarize operational issues and recommend checks.")?)
+    if question=="" { fail invalid("Empty question") }
+    let summary=context(window(args)?,demo)?
+    let message="$question\n[NETWORK_MONITORING_DATA_NO_PII]\n$summary\n[/NETWORK_MONITORING_DATA_NO_PII]"
+    std.sys.Stdio.write_out("$message\n")?
+    if !args.contains("--send") { return }
+    let cfg=try_text("copilot_config.json") ?? "{\"base_url\":\"https://directline.botframework.com/v3/directline\"}"
+    let client=api("copilot",cfg)?
+    let root=client.base.clone()
+    let endpoint=field(cfg,"token_endpoint")
+    let token=""
+    let cid=""
+    if endpoint!="" {
+        if !safe_url(endpoint,false) { fail invalid("Invalid token endpoint") }
+        let answer=client.request(.{url:endpoint,method:"GET"})?
+        token=field(answer,"token")
+        cid=field(answer,"conversationId")
+    } else {
+        token=credential("COPILOT_DIRECT_LINE_SECRET","WirelessCopilot","direct_line_secret")?
+    }
+    if token=="" { fail invalid("Missing Direct Line token") }
+    client.auth="Authorization: Bearer $token"
+    if cid=="" {
+        let conv=client.request(.{url:"$root/conversations",method:"POST",body:"{}",mime:"application/json"})?
+        cid=field(conv,"conversationId")
+        client.auth="Authorization: Bearer ${option(conv,"token",token)}"
+    }
+    if cid=="" { fail invalid("No Direct Line conversation") }
+    let path="/conversations/${encoded(cid)}/activities"
+    let payload="{\"type\":\"message\",\"from\":{\"id\":\"wireless-dashboard\"},\"locale\":\"en-US\",\"text\":${json(message)},\"channelData\":{\"networkContext\":$summary}}"
+    let _=client.request(.{url:"$root$path",method:"POST",body:payload,mime:"application/json"})?
+    let suffix=""
+    client.deadline=now()+45
+    while now()<client.deadline {
+        let page=client.get("$path$suffix")?
+        let mark=field(page,"watermark")
+        if mark!="" { suffix="?watermark=${encoded(mark)}" }
+        let text=""
+        for activity in array(field(page,"activities")) {
+            if field(activity,"type")!="message" || field(field(activity,"from"),"id")=="wireless-dashboard" { continue }
+            text.push(field(activity,"text"))
+            for attachment in array(field(activity,"attachments")) {
+                text.push("\n${card_text(field(attachment,"content"),0)}")
+            }
+        }
+        if text.trim()!="" { std.sys.Stdio.write_out("$text\n")?; return }
+        sleep_ms(1000)
+    }
+    fail invalid("No assistant reply after 45 seconds")
+}

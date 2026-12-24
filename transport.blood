@@ -1,0 +1,206 @@
+namespace wireless
+
+fn field(doc: str, key: str) -> str {
+    let c = std.json.Cursor.new(doc)
+    let .Ok(v) = try c.field(key) else { return "" }
+    if (try v.as_null()) is .Ok { return "" }
+    v.as_str() ?? std.text.from_utf8_slice(v.raw() ?? b"") ?? ""
+}
+
+fn option(doc: str, key: str, fallback: str) -> str {
+    let val = field(doc,key)
+    if val=="" { fallback.clone() } else { move val }
+}
+
+fn number(doc: str, key: str, fallback: u64) -> u64 {
+    std.num.parse_u64(field(doc,key)) ?? fallback
+}
+
+fn array(doc: str) -> Vec<str> {
+    let items = Vec.new<str>()
+    let c = std.json.Cursor.new(doc)
+    while (try c.next_elem()) is .Ok(.Some(v)) {
+        items.push(std.text.from_utf8_slice(v.raw() ?? b"") ?? "null")
+    }
+    move items
+}
+
+fn strings(doc: str, key: str) -> Vec<str> {
+    let value = field(doc,key)
+    if value=="" { return [] }
+    if !value.starts_with("[") { return [move value] }
+    std.json.decode<Vec<str>>(value) ?? []
+}
+
+fn list_json(items: Vec<str>) -> str { "[${std.text.join(items,",")}]" }
+
+fn encoded(value: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out,value)
+    move out
+}
+
+fn config_name(source: str) -> str {
+    if source=="ups" { "librenms_config.json" } else { "${source}_config.json" }
+}
+
+fn credential(key: str, service: str, user: str) -> str
+    needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let value = env(key,"")
+    if value!="" { return move value }
+    if std.os.target() is .Windows && std.sys.Fs.exists(".state/$key.dpapi")? { return protect(read(".state/$key.dpapi")?,true)? }
+    if ! (std.os.target() is .Windows) {
+        let found = run("secret-tool",["lookup","service",service.clone(),"username",user.clone()],"") ?? ""
+        if !found.trim().is_empty() { return found.trim() }
+    }
+    fail invalid("Missing credential $key")
+}
+
+fn safe_url(url: str, allow_http: bool) -> bool {
+    if url.contains("@") || url.contains("\\") || url.contains(" ") || url.contains("#") { return false }
+    if url.starts_with("https://") && url.len()>8 { return true }
+    url.starts_with("http://") && (allow_http || url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:"))
+}
+
+fn base_url(source: str, cfg: str) -> str needs { std.sys.Env } fails { std.sys.IoError } {
+    let base = field(cfg,"base_url")
+    if source=="master" && base=="" {
+        let host = env("ARUBA_MASTER_HOST",field(cfg,"host"))
+        if host!="" { base="https://$host:4343" }
+    }
+    if source=="central" {
+        base = env("CENTRAL_BASE_URL",base)
+        if base!="" && !base.contains(".") && !base.contains(":") { base="$base.api.central.arubanetworks.com" }
+    }
+    if base=="" { fail invalid("No address in ${config_name(source)}") }
+    if !base.contains("://") { base="https://$base" }
+    if base.ends_with("/") { base=base[0..base.len()-1].clone() }
+    let allow = (source=="ups" || source=="temps") && field(cfg,"allow_http")=="true"
+    if !safe_url(base,allow) || base.contains("?") { fail invalid("Invalid URL or HTTPS required") }
+    move base
+}
+
+struct Api {
+    base: str,
+    cfg: str,
+    auth: str = "",
+    cookie: str = "",
+    leaf_key: str = "",
+    deadline: i64,
+    gap: i64 = 0,
+    calls: u64 = 0,
+    limit: u64 = 100000,
+}
+
+fn api(source: str, cfg: str) -> Api needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let root=base_url(source,cfg)?
+    let fingerprint=field(cfg,"cert_sha256")
+    let leaf=if fingerprint!="" { legacy_pin(source,root,fingerprint)? } else { "" }
+    let budget = std.num.clamp(number(cfg,"max_run_seconds",660),60,750)
+    Api { base:move root, leaf_key:move leaf,cfg:cfg.clone(),deadline:now()+budget.to_i64() }
+}
+
+fn curl_value(key: str, value: str) -> str fails { std.sys.IoError } {
+    for ch in value.chars() { if ch<32 || ch==127 { fail invalid("Unexpected control character in request") } }
+    "$key = ${json(value)}\n"
+}
+
+// curl owns TLS and certificate validation. -q ignores local curl settings,
+// and no redirects are followed. Only the status code is exposed on errors.
+struct Request { url: str, method: str, body: str = "", mime: str = "" }
+fn Api.request(mut a: Api, req: Request) -> str
+    needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let url=req.url
+    let method=req.method
+    let body=req.body
+    let mime=req.mime
+    let cfg = curl_value("url",url)?
+    cfg.push(curl_value("request",method)?)
+    if a.auth!="" { cfg.push(curl_value("header",a.auth)?) }
+    if a.cookie!="" { cfg.push(curl_value("cookie",a.cookie)?) }
+    if mime!="" { cfg.push(curl_value("header","Content-Type: $mime")?) }
+    if body!="" { cfg.push(curl_value("data-raw",body)?) }
+    let ca = field(a.cfg,"ca_bundle")
+    if ca!="" { cfg.push(curl_value("cacert",ca)?) }
+    let pin = field(a.cfg,"pinned_public_key")
+    if a.leaf_key!="" {
+        if pin!="" || !url.starts_with(a.base) { fail invalid("Conflicting certificate settings") }
+        // Legacy self-signed mode replaces CA validation with the previously
+        // verified key. Never enable this for the CA or system trust paths.
+        cfg.push(curl_value("pinnedpubkey",a.leaf_key)?)
+        cfg.push("insecure\n")
+    }
+    if pin!="" { cfg.push(curl_value("pinnedpubkey",pin)?) }
+    let attempts: u64 = if method=="GET" { 3 } else { 1 }
+    for attempt in 0..attempts {
+        if a.calls>=a.limit { fail invalid("Request budget exhausted") }
+        if a.gap>0 { sleep_ms(a.gap) }
+        let remaining = std.num.min(45, a.deadline-now())
+        if remaining<=0 { fail invalid("Collection deadline reached") }
+        a.calls+=1
+        let args: Vec<str> = ["-q","-sS","--globoff","--proto","=https,http","--connect-timeout","10","--max-time","$remaining","-A","WirelessCollector-Blood/1.0","-w",r#"\n%{http_code}\n%{header_json}"#,"--config","-"]
+        let reply = run("curl",args,cfg) ?? ""
+        // curl emits a multiline header document. The marker cannot occur unescaped inside a JSON string.
+        let parts = reply.split("\n{")
+        if parts.len()>=2 {
+            let headers = "{${parts[parts.len()-1]}"
+            let n = reply.len()-headers.len()-1
+            if n<4 { fail invalid("Invalid HTTP reply") }
+            let code = std.num.parse_u64(reply[n-3..n]) ?? 0
+            if code>=200 && code<300 {
+                let cookies = Vec.new<str>()
+                for set in strings(headers,"set-cookie") { cookies.push(set.split(";")[0].clone()) }
+                if !cookies.is_empty() { a.cookie=std.text.join(cookies,"; ") }
+                return reply[0..n-4].trim()
+            }
+            if (code!=429 && code<500) || attempt+1==attempts { fail invalid("HTTP $code") }
+            let retry = strings(headers,"retry-after")
+            let sec = std.num.parse_u64(retry.get(0) ?? "") ?? (attempt+1)
+            if sec>60 { fail invalid("Server requested a long retry delay") }
+            sleep_ms(sec.to_i64()*1000)
+        } else if attempt+1<attempts { sleep_ms(1000) }
+    }
+    fail invalid("Connection or TLS failure")
+}
+
+fn Api.get(mut a: Api, path: str) -> str needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let url = "${a.base}$path"
+    a.request(.{url:url,method:"GET"})?
+}
+
+fn snapshot(dir: str, name: str, data: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.make_dir_all(dir)? }
+    if !folder_ok(dir) { fail invalid("Unsafe snapshot directory") }
+    let path = std.path.join(dir,name)
+    if std.sys.Fs.exists(path)? { fail invalid("Snapshot already exists $path") }
+    if (try std.json.decode<std.json.Value>(data)) is .Err { fail invalid("Invalid JSON snapshot") }
+    write(path,data)?
+}
+
+// A legacy leaf fingerprint is checked before any credential is supplied.
+// Pin its public key for the authenticated call too, even if DNS changes.
+fn legacy_pin(source: str, root: str, fingerprint: str) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if !root.starts_with("https://") || source=="central" || source=="copilot" {
+        fail invalid("Leaf fingerprint requires a single HTTPS collector host")
+    }
+    let expected=std.text.lower(fingerprint.replace(":",""))
+    if expected.len()!=64 { fail invalid("Expected SHA-256 certificate fingerprint") }
+    let host=root[8..].clone().split("/")[0].clone()
+    let address=if host.contains(":") { host.clone() } else { "$host:443" }
+    let cmd=std.sys.command("openssl")
+    cmd.args=["s_client","-connect",address.clone(),"-showcerts"]
+    cmd.timeout_ns=15000000000
+    let handshake=execute(cmd,"")?
+    let certificate=run("openssl",["x509","-noout","-fingerprint","-sha256","-pubkey"],handshake.stdout)?
+    let parts=certificate.split("-----BEGIN PUBLIC KEY-----")
+    if parts.len()!=2 || !parts[1].contains("-----END PUBLIC KEY-----") { fail invalid("No public key in certificate") }
+    let digest=parts[0].trim().split("=")
+    if digest.len()!=2 || std.text.lower(digest[1].replace(":",""))!=expected {
+        fail invalid("Server certificate differs from the configured fingerprint")
+    }
+    std.sys.Fs.make_dir_all(".state")?
+    let path=".state/$source-$expected.pub"
+    write(path,"-----BEGIN PUBLIC KEY-----${parts[1]}")?
+    move path
+}

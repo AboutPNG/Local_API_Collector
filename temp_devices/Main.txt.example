@@ -1,0 +1,5 @@
+# Temperature probes polled by wireless poll temps. Copy to Main.txt (the file name is the group
+# shown on the dashboard) and list one device per line:  PathSolutions device ID:name to show
+# Lines starting with # are ignored. The real *.txt files are not committed (see .gitignore).
+1234567890:Server Room
+1234567891:Network Closet A

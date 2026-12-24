@@ -1,0 +1,108 @@
+namespace wireless
+
+fn prompt(label: str) -> str needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$label > ")?
+    let buf=std.bytes.Bytes.new()
+    if std.sys.Stdio.read_in(mut buf)?==0 { fail invalid("Input closed") }
+    (buf.to_str() ?? "").trim()
+}
+
+// Windows PowerShell's SecureString cmdlets use the current user's DPAPI key.
+// The script strings are constant. Untrusted text travels through stdin.
+fn protect(value: str, decrypt: bool) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let encode = "[Console]::InputEncoding=[Text.Encoding]::UTF8; [Console]::In.ReadToEnd() | ConvertTo-SecureString -AsPlainText -Force | ConvertFrom-SecureString"
+    let decode = "[Console]::OutputEncoding=New-Object Text.UTF8Encoding($$false); $$s=ConvertTo-SecureString ([Console]::In.ReadToEnd()); [Console]::Write((New-Object Net.NetworkCredential('',$$s)).Password)"
+    run("powershell.exe",["-NoProfile","-NonInteractive","-Command",if decrypt { decode } else { encode }],value)?
+}
+
+fn store_key(key: str, service: str, user: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Tty } fails { std.sys.IoError } {
+    let value=if std.sys.Env.var(key) is .Some(v) && v!="" { v.clone() } else {
+        std.sys.Tty.prompt_no_echo("$key (hidden) > ",8192)?.to_str() ?? ""
+    }
+    if value=="" { fail invalid("Empty credential") }
+    if std.os.target() is .Windows {
+        std.sys.Fs.make_dir_all(".state")?
+        let sealed=protect(value,false)?.trim()
+        if sealed=="" || !sealed.starts_with("01000000") { fail invalid("Windows credential protection failed") }
+        write(".state/$key.dpapi",sealed)?
+    } else {
+        let _=run("secret-tool",["store","--label=Wireless API $service","service",service.clone(),"username",user.clone()],value)?
+    }
+}
+
+fn setup(source: str, args: Vec<str>)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Tty } fails { std.sys.IoError } {
+    let selected=if source=="all" { prompt("Choose master, central, ups or temps")? } else { source.clone() }
+    if !sources().contains(selected) { fail invalid("Unknown source") }
+    let file=config_name(selected)
+    let cfg=try_text(file) ?? "{}"
+    let address=flag(args,"--url","")?
+    let url=if address=="" { prompt("Base URL including port (Enter keeps current)")? } else { address.clone() }
+    let settings=std.json.object()
+    let existing=std.json.decode<std.json.Value>(cfg) ?? .Null
+    if existing is .Object { keys,values } {
+        for i in 0..keys.len() {
+            let k=keys.get(i)
+            if k!="base_url" && k!="username" { settings.push(k,values.get(i)) }
+        }
+    } else { fail invalid("Fix invalid configuration before setup") }
+    let chosen=if url=="" { base_url(selected,cfg)? } else { url.clone() }
+    settings.push("base_url",.Str(chosen))
+    let user=flag(args,"--user",field(cfg,"username"))?
+    if selected=="master" {
+        if user=="" { user=prompt("Aruba username")? }
+        if user=="" { fail invalid("Please specify a username") }
+        settings.push("username",.Str(user.clone()))
+    }
+    let body=std.json.encode(std.json.ObjectBuilder.finish(move settings))
+    let _=base_url(selected,body)?
+    if !args.contains("--env-only") {
+        match selected {
+            "master" => store_key("ARUBA_MASTER_PASSWORD","ArubaMasterCollector",user)?,
+            "central" => {
+                store_key("CENTRAL_CLIENT_ID","ArubaCentralCollector","client_id")?
+                store_key("CENTRAL_CLIENT_SECRET","ArubaCentralCollector","client_secret")?
+            },
+            "ups" => store_key("LIBRENMS_TOKEN","LibreNMSCollector","api_token")?,
+            _ => store_key("TEMPS_API_TOKEN","PathSolutionsTempCollector","api_token")?,
+        }
+    }
+    if selected=="temps" && !std.sys.Fs.exists("temp_devices/Main.txt")? {
+        std.sys.Fs.make_dir_all("temp_devices")?
+        if args.contains("--env-only") { std.sys.Stdio.eprintln("Add ID:name lines to temp_devices/Main.txt") }
+        else {
+            let lines=""
+            loop {
+                let line=prompt("Probe ID:name (Enter to finish)")?
+                if line=="" { break }
+                if !line.contains(":") { fail invalid("Expected ID:name") }
+                lines.push("$line\n")
+            }
+            if lines!="" { write("temp_devices/Main.txt",lines)? }
+        }
+    }
+    write(file,body)?
+    if std.sys.Fs.exists(".state/start.lock")? {
+        write(".state/poll","1")?
+    }
+    std.sys.Stdio.write_out("Saved $file. Run wireless poll $selected to test the source.\n")?
+}
+
+fn certificate(args: Vec<str>) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(".state")? { std.sys.Fs.create_dir_mode(".state",448)? }
+    let name=flag(args,"--name","localhost")?
+    for b in name.chars() {
+        if b>127 || (!std.text.is_ascii_alpha(b.to_u8()) && !std.text.is_ascii_digit(b.to_u8()) && b!=45 && b!=46) {
+            fail invalid("Use a DNS name or IPv4 address")
+        }
+    }
+    let key=".state/dashboard_key.pem"
+    let cert=".state/dashboard_cert.pem"
+    if (std.sys.Fs.exists(key)? || std.sys.Fs.exists(cert)?) && !args.contains("--force") { fail invalid("Certificate exists. Use --force to rotate.") }
+    let kind=if digits(name.replace(".","")) { "IP" } else { "DNS" }
+    let _=run("openssl",["req","-x509","-newkey","rsa:3072","-nodes","-days","397","-subj","/CN=$name",
+        "-addext","subjectAltName=DNS:localhost,IP:127.0.0.1,$kind:$name","-addext","basicConstraints=critical,CA:FALSE",
+        "-addext","extendedKeyUsage=serverAuth","-keyout",key.clone(),"-out",cert.clone()],"")?
+    write(".state/dashboard_cert.crt",read(cert)?)?
+}

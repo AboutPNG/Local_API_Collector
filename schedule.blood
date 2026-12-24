@@ -1,0 +1,100 @@
+namespace wireless
+
+fn configured(source: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Fs.exists(config_name(source)) ?? false { return true }
+    (source=="master" && env("ARUBA_MASTER_HOST","")!="") || (source=="central" && env("CENTRAL_BASE_URL","")!="")
+}
+
+fn collect(source: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let file=config_name(source)
+    let cfg = if std.sys.Fs.exists(file)? { read(file)? } else { "{}" }
+    if !((std.json.decode<std.json.Value>(cfg) ?? .Null) is .Object) { fail invalid("Invalid config $file") }
+    let client=api(source,cfg)?
+    let ts=stamp()?
+    match source {
+        "master" => master(mut client,ts)?,
+        "central" => central(mut client,ts)?,
+        "temps" => probes(mut client,ts)?,
+        "ups" => ups(mut client,ts)?,
+        _ => fail invalid("Unknown collector"),
+    }
+    std.sys.Stdio.write_out("$source completed ${client.calls} HTTP requests\n")?
+}
+
+fn pipeline(source: str, poll: bool, gap: u64)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    std.sys.Fs.with_lock("${database(source)}.lock",.ExclusiveNonBlocking) {
+        let issue = ""
+        if poll && configured(source) {
+            if (try collect(source)) is .Err(err) { issue=err.path.clone() }
+        }
+        let count = ingest(source,gap)?
+        std.sys.Stdio.write_out("$source imported $count files\n")?
+        if issue!="" { fail invalid("$source — $issue") }
+    }?
+}
+
+fn executable() -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.os.target() is .Windows { absolute("wireless.exe")? }
+    else { std.sys.Fs.read_link("/proc/self/exe")? }
+}
+
+fn cycle(gap: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let jobs=Vec.new<std.sys.Command>()
+    let exe=executable()?
+    for src in sources() {
+        let job=std.sys.command(exe)
+        job.args=["poll",src.clone(),"--session-gap","$gap"]
+        job.timeout_ns=840000000000
+        jobs.push(move job)
+    }
+    let results=std.sys.run_batch(jobs,4)?
+    let log=""
+    let failed=false
+    for i in 0..results.len() {
+        let result=results[i]
+        log.push("${sources()[i]} [${result.status}]\n${result.stdout}${result.stderr}")
+        if result.status!=.Code(0) { failed=true }
+    }
+    std.sys.Stdio.write_out(log)?
+    std.sys.Fs.make_dir_all("logs")?
+    write("logs/collector-${stamp()?}.log",log)?
+    if failed { fail invalid("One or more pipelines failed. See logs.") }
+}
+
+fn timer(immediate: bool, gap: u64)
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Signals } fails { std.sys.IoError } {
+    let watch=std.sys.Signals.open([.Int,.Term])?
+    let due=if immediate { now() } else { (now()/900+1)*900 }
+    loop {
+        if now()>=due {
+            if (try cycle(gap)) is .Err(e) { std.sys.Stdio.eprintln(e.path) }
+            if (try cleanup(true)) is .Err(e) { std.sys.Stdio.eprintln(e.path) }
+            due=(now()/900+1)*900
+        }
+        if (std.sys.Signals.wait(watch,.Some(1000000000)) ?? .Some(.Int)).is_some() { break }
+        if std.sys.Fs.exists(".state/stop") ?? false { break }
+        if std.sys.Fs.exists(".state/poll") ?? false { if (try std.sys.Fs.remove(".state/poll")) is .Ok { due=now() } }
+    }
+    std.sys.Signals.close(move watch)?
+}
+
+fn start(args: Vec<str>, port: u64, gap: u64)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Random, std.sys.Signals }
+    fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(".state")?
+    std.sys.Fs.with_lock(".state/start.lock",.ExclusiveNonBlocking) {
+        if std.sys.Fs.exists(".state/stop")? { std.sys.Fs.remove(".state/stop")? }
+        let cmd=std.sys.command(executable()?)
+        cmd.args=["timer","--managed","--immediate","--session-gap","$gap"]
+        let child=std.sys.spawn_io(cmd,.{stdin:.Null,stdout:.Inherit,stderr:.Inherit,own_group:true,reset_sigpipe:true})?
+        let result=try serve(false,port,args)
+        let stop=try write(".state/stop","1")
+        if stop is .Err(err) { std.sys.IoChild.abort(move child); fail err }
+        let _=std.sys.IoChild.wait(move child)?
+        if std.sys.Fs.exists(".state/stop")? { std.sys.Fs.remove(".state/stop")? }
+        if result is .Err(e) { fail e }
+    }?
+}

@@ -1,0 +1,1082 @@
+{
+  "uid": "collector-overview",
+  "title": "Overview",
+  "schemaVersion": 39,
+  "tags": [
+    "collector"
+  ],
+  "editable": false,
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "refresh": "1m",
+  "links": [
+    {
+      "type": "link",
+      "title": "Aruba Master",
+      "url": "/d/collector-master/master",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Aruba Central",
+      "url": "/d/collector-central/central",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "UPS",
+      "url": "/d/collector-ups/ups",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    },
+    {
+      "type": "link",
+      "title": "Temperatures",
+      "url": "/d/collector-temps/temps",
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "dashboard"
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Master · clients",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-master"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-master"
+          },
+          "rawQueryText": "SELECT unixepoch(snapshot_ts, 'utc') AS time, clients AS \"Aruba Master\" FROM snapshots WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#5794F2"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "area",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 38
+        }
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Central · clients",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-central"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-central"
+          },
+          "rawQueryText": "SELECT unixepoch(snapshot_ts, 'utc') AS time, clients AS \"Aruba Central\" FROM snapshots WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#2EC9B0"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "area",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 38
+        }
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "UPS · online",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT unixepoch(snapshot_ts, 'utc') AS time, sum(is_up IS 1) AS online FROM ups_status\n                  WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') GROUP BY snapshot_ts ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#B19AFF"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "area",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 38
+        }
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Warmest probe",
+      "description": "Highest latest reading among probes reporting in the last 30 minutes of the range.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "WITH probes AS (\n    SELECT d.device_id, d.name, d.device_group, p.ok, p.error, p.collected_at, r.ts, r.temp_f,\n           CASE WHEN r.ts IS NULL THEN 'Missing' WHEN r.ts < datetime(datetime($__to / 1000, 'unixepoch', 'localtime'), '-30 minutes') THEN 'Stale'\n                WHEN r.temp_f >= __BAD__ THEN 'Critical' WHEN r.temp_f >= __WARN__ THEN 'Warning' ELSE 'OK' END AS state\n    FROM temp_poll_status p JOIN temp_devices d USING (device_id)\n    LEFT JOIN temp_readings r ON r.device_id=p.device_id AND r.ts=(\n        SELECT max(ts) FROM temp_readings WHERE device_id=p.device_id AND ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n    WHERE p.collected_at=(SELECT max(collected_at) FROM temp_poll_status WHERE collected_at BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime'))\n) SELECT max(temp_f) FROM probes WHERE state NOT IN ('Stale','Missing')",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "fahrenheit",
+          "noValue": "—",
+          "decimals": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": __WARN__
+              },
+              {
+                "color": "#FF677E",
+                "value": __BAD__
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 38
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Aruba Master · poll age",
+      "description": "Live age regardless of time range. Check Timer.py after 30 min.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-master"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-master"
+          },
+          "rawQueryText": "SELECT (unixepoch('now') - unixepoch(max(snapshot_ts), 'utc')) / 60 AS age FROM snapshots",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": 30
+              },
+              {
+                "color": "#FF677E",
+                "value": 60
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "Awaiting poll",
+                  "color": "#A7B4C9"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 22
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 3
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Aruba Central · poll age",
+      "description": "Live age regardless of time range. Check Timer.py after 30 min.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-central"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-central"
+          },
+          "rawQueryText": "SELECT (unixepoch('now') - unixepoch(max(snapshot_ts), 'utc')) / 60 AS age FROM snapshots",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": 30
+              },
+              {
+                "color": "#FF677E",
+                "value": 60
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "Awaiting poll",
+                  "color": "#A7B4C9"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 22
+        }
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 3
+      }
+    },
+    {
+      "type": "stat",
+      "title": "LibreNMS · poll age",
+      "description": "Live age regardless of time range. Check Timer.py after 30 min.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT (unixepoch('now') - unixepoch(max(snapshot_ts), 'utc')) / 60 AS age FROM ups_status",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": 30
+              },
+              {
+                "color": "#FF677E",
+                "value": 60
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "Awaiting poll",
+                  "color": "#A7B4C9"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 22
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 6,
+        "h": 3
+      }
+    },
+    {
+      "type": "stat",
+      "title": "PathSolutions · poll age",
+      "description": "Live age regardless of time range. Check Timer.py after 30 min.",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "SELECT (unixepoch('now') - unixepoch(max(collected_at), 'utc')) / 60 AS age FROM temp_poll_status",
+          "timeColumns": [],
+          "queryType": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m",
+          "noValue": "—",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": 30
+              },
+              {
+                "color": "#FF677E",
+                "value": 60
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null",
+                "result": {
+                  "text": "Awaiting poll",
+                  "color": "#A7B4C9"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "values": false,
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": ""
+        },
+        "textMode": "value",
+        "justifyMode": "center",
+        "graphMode": "none",
+        "colorMode": "value",
+        "wideLayout": true,
+        "orientation": "horizontal",
+        "text": {
+          "valueSize": 22
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 18,
+        "y": 4,
+        "w": 6,
+        "h": 3
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Connected clients",
+      "description": "Counts are separate. A device seen by both controllers appears in both lines.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-master"
+          },
+          "rawQueryText": "SELECT unixepoch(snapshot_ts, 'utc') AS time, clients AS \"Aruba Master\" FROM snapshots WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-central"
+          },
+          "rawQueryText": "SELECT unixepoch(snapshot_ts, 'utc') AS time, clients AS \"Aruba Central\" FROM snapshots WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Aruba Master"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Aruba Central"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2EC9B0"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 9,
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Central · traffic per sample",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-central"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-central"
+          },
+          "rawQueryText": "SELECT unixepoch(sample_ts, 'utc') AS time, tx_bytes AS Transmitted, rx_bytes AS Received\n            FROM usage_samples WHERE sample_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Transmitted"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2EC9B0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Received"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "UPS · device status",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-ups"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-ups"
+          },
+          "rawQueryText": "SELECT unixepoch(snapshot_ts, 'utc') AS time, sum(is_up IS 1) AS Online, sum(is_up IS 0) AS Offline,\n                sum(is_up IS NULL) AS Unknown FROM ups_status WHERE snapshot_ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') GROUP BY snapshot_ts ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000,
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Online"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#56CD87"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Offline"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF677E"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FFB357"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 11,
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Probe temperatures",
+      "description": "",
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "collector-temps"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "collector-temps"
+          },
+          "rawQueryText": "SELECT unixepoch(ts, 'utc') / 300 * 300 AS time, max(temp_f) AS High, avg(temp_f) AS Average,\n            min(temp_f) AS Low FROM temp_readings WHERE ts BETWEEN datetime($__from / 1000, 'unixepoch', 'localtime') AND datetime($__to / 1000, 'unixepoch', 'localtime') GROUP BY time ORDER BY time",
+          "timeColumns": [
+            "time"
+          ],
+          "queryType": "time series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "fahrenheit",
+          "noValue": "—",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 16,
+            "gradientMode": "opacity",
+            "showPoints": "auto",
+            "pointSize": 4,
+            "spanNulls": false,
+            "insertNulls": 1800000,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#56CD87",
+                "value": null
+              },
+              {
+                "color": "#FFB357",
+                "value": __WARN__
+              },
+              {
+                "color": "#FF677E",
+                "value": __BAD__
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "High"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FFB357"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Average"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2EC9B0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Low"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 12,
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      }
+    }
+  ]
+}

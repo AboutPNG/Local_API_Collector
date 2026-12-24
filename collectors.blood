@@ -1,0 +1,177 @@
+namespace wireless
+
+fn master_rows(text: str, aps: bool) -> str fails { std.sys.IoError } {
+    let value = std.json.decode<std.json.Value>(text) ?? .Null
+    if value is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let key = keys.get(i)
+            if key.starts_with("_") { continue }
+            if values.get(i) is .List { items } {
+                if aps && key!="AP Database" && (items.len()==0 || (try items.get(0).get("Status")) is .Err) { continue }
+                if items.len()>0 && !(items.get(0) is .Object) { continue }
+                return std.json.encode(values.get(i))
+            }
+        }
+    }
+    fail invalid("Missing Aruba table")
+}
+
+fn master(mut a: Api, timestamp: str)
+    needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let user = env("ARUBA_MASTER_USER",field(a.cfg,"username"))
+    if user=="" { fail invalid("Missing Aruba username") }
+    let password = credential("ARUBA_MASTER_PASSWORD","ArubaMasterCollector",user)?
+    let auth = "username=${encoded(user)}&password=${encoded(password)}"
+    let root = a.base.clone()
+    let login = a.request(.{url:"$root/v1/api/login",method:"POST",body:auth,mime:"application/x-www-form-urlencoded"})?
+    let result = field(login,"_global_result")
+    let token = field(result,"X-CSRF-Token")
+    if token=="" || field(result,"status")!="0" { fail invalid("Aruba login failed") }
+    a.auth = "X-CSRF-Token: $token"
+    let path = "/v1/configuration/showcommand?command="
+    let users = a.get("${path}show%20global-user-table%20list") ?? ""
+    let aps = ""
+    for cmd in ["show ap database long","show ap database"] {
+        let response = a.get("$path${encoded(cmd)}") ?? ""
+        if (try master_rows(response,true)) is .Ok(rows) {
+            aps = "{\"command\":${json(cmd)},\"aps\":$rows}"
+            break
+        }
+    }
+    if (try a.request(.{url:"$root/v1/api/logout",method:"POST"})) is .Err { std.sys.Stdio.eprintln("Aruba logout failed") }
+    if aps!="" { snapshot("data/ap_status","master_aps_$timestamp.json",aps)? }
+    else { std.sys.Stdio.eprintln("Aruba AP table unavailable") }
+    snapshot("data","global_user_tables_$timestamp.txt",master_rows(users,false)?)?
+}
+
+fn probes(mut a: Api, timestamp: str)
+    needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let token = credential("TEMPS_API_TOKEN","PathSolutionsTempCollector","api_token")?
+    a.auth = "Authorization: Bearer $token"
+    a.gap = 50
+    let wanted = strings(a.cfg,"device_files")
+    let duration = encoded(option(a.cfg,"duration","1h"))
+    let files = Vec.new<str>()
+    for entry in std.sys.Fs.list("temp_devices")? {
+        if entry.kind==.File && entry.name.ends_with(".txt") { files.push(entry.name.clone()) }
+    }
+    files.sort()
+    let seen = Set.new<str>()
+    let rows = Vec.new<str>()
+    let errors: u64 = 0
+    let good: u64 = 0
+    for file in files {
+        let group = file[0..file.len()-4]
+        if !wanted.is_empty() && !wanted.contains(file) && !wanted.contains(group) { continue }
+        for line in read("temp_devices/$file")?.lines() {
+            let text = line.trim()
+            if text.starts_with("#") { continue }
+            let .Ok(pos) = try text.find(":") else { continue }
+            let id = text[0..pos].trim()
+            if id=="" || !seen.insert(id.clone()) { continue }
+            let name = text[pos+1..].trim()
+            let reply = if errors<3 {
+                a.get("/api/DevicesGraphData.json?d=${encoded(id)}&OidName=Temperature&Duration=$duration") ?? ""
+            } else { "" }
+            let data = field(reply.replace(",]","]").replace(",}","}"),"data")
+            let info = "\"device_id\":${json(id)},\"name\":${json(name)},\"group\":${json(group)}"
+            if data.starts_with("[") {
+                rows.push("{$info,\"ok\":true,\"data\":$data}")
+                errors=0
+                good+=1
+            } else {
+                rows.push("{$info,\"ok\":false,\"error\":\"Request failed or missing data\"}")
+                if reply=="" { errors+=1 }
+            }
+        }
+    }
+    if rows.is_empty() { fail invalid("Add device ID:name lines to temp_devices/Main.txt") }
+    if good==0 { fail invalid("No temperature probes answered") }
+    snapshot("data_temps","temps_$timestamp.json","{\"collected_at\":${json(file_time(timestamp) ?? timestamp.clone())},\"duration\":${json(option(a.cfg,"duration","1h"))},\"devices\":${list_json(rows)}}")?
+}
+
+fn select_fields(row: str, fields: str) -> str {
+    let obj = std.json.object()
+    let data = std.json.decode<std.json.Value>(row) ?? .Null
+    for key in fields.split(" ") {
+        if (try data.get(key)) is .Ok(val) { obj.push(key,val) }
+    }
+    std.json.encode(std.json.ObjectBuilder.finish(move obj))
+}
+
+fn legacy_sensors(mut a: Api, id: str) -> Vec<str> needs { std.sys.Process, std.sys.Clock } {
+    let sensors = Vec.new<str>()
+    for kind in ["temperature","humidity"] {
+        let path = "/api/v0/devices/$id/health/device_$kind"
+        for graph in array(field(a.get(path) ?? "","graphs")) {
+            let sid = field(graph,"sensor_id")
+            if !digits(sid) { continue }
+            for detail in array(field(a.get("$path/$sid") ?? "","graphs")) { sensors.push(detail.clone()) }
+        }
+    }
+    move sensors
+}
+
+fn ups(mut a: Api, timestamp: str)
+    needs { std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Fs } fails { std.sys.IoError } {
+    let token = credential("LIBRENMS_TOKEN","LibreNMSCollector","api_token")?
+    a.auth="X-Auth-Token: $token"
+    let hosts = strings(a.cfg,"hostnames")
+    let group = field(a.cfg,"group")
+    let paths = Vec.new<str>()
+    if !hosts.is_empty() {
+        for host in hosts { paths.push("/devices/${encoded(host)}") }
+    } else if group!="" {
+        let members = a.get("/api/v0/devicegroups/${encoded(group)}")?
+        for member in array(field(members,"devices")) {
+            let id = field(member,"device_id")
+            if digits(id) { paths.push("/devices/$id") }
+        }
+    } else {
+        let systems = strings(a.cfg,"os")
+        if systems.is_empty() { systems.push("poweralert") }
+        for os in systems { paths.push("/devices?type=os&query=${encoded(os)}") }
+    }
+    let sensors = Vec.new<str>()
+    let legacy = false
+    for kind in ["temperature","humidity"] {
+        let body = a.get("/api/v0/resources/sensors/$kind") ?? ""
+        if body=="" {
+            let all = a.get("/api/v0/resources/sensors") ?? ""
+            sensors = array(field(all,"sensors"))
+            legacy=all==""
+            break
+        }
+        for sensor in array(field(body,"sensors")) { sensors.push(sensor.clone()) }
+    }
+    let seen = Set.new<str>()
+    let devices = Vec.new<str>()
+    for path in paths {
+        let reply = a.get("/api/v0$path") ?? ""
+        for row in array(field(reply,"devices")) {
+            let id = field(row,"device_id")
+            let off = field(row,"disabled")
+            if !digits(id) || off=="1" || off=="true" || !seen.insert(id.clone()) { continue }
+            let name = "device $id"
+            for key in ["display","sysName","hostname"] {
+                let label = field(row,key)
+                if label!="" && !label.contains("{{") { name=move label; break }
+            }
+            if legacy { sensors = legacy_sensors(mut a,id) }
+            let selected = Vec.new<str>()
+            for sensor in sensors {
+                let kind = field(sensor,"sensor_class")
+                let deleted = field(sensor,"sensor_deleted")
+                if field(sensor,"device_id")!=id || (kind!="temperature" && kind!="humidity") || deleted=="1" || deleted=="true" { continue }
+                selected.push(select_fields(sensor,"sensor_id device_id sensor_class sensor_descr group sensor_current sensor_limit sensor_limit_warn sensor_limit_low sensor_limit_low_warn lastupdate"))
+            }
+            let info = a.get("/api/v0/devices/$id/availability") ?? ""
+            let avail = list_json(array(field(info,"availability")))
+            // Never persist the LibreNMS device object with its SNMP credentials.
+            let slim = select_fields(row,"device_id hostname sysName display hardware os version serial location status status_reason uptime last_polled disabled ignore")
+            devices.push("${slim[0..slim.len()-1]},\"name\":${json(name)},\"availability\":$avail,\"sensors\":${list_json(selected)}}")
+        }
+    }
+    if devices.is_empty() { fail invalid("No matching LibreNMS devices returned") }
+    snapshot("data_librenms","ups_$timestamp.json","{\"collected_at\":${json(file_time(timestamp) ?? timestamp.clone())},\"devices\":${list_json(devices)}}")?
+}

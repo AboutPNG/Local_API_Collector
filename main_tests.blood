@@ -1,0 +1,117 @@
+namespace wireless
+
+test "timestamp parsing handles compact and separated dates" {
+    assert file_time("20260102_030405.txt")==.Some("2026-01-02 03:04:05")
+    assert file_time("global_user_tables_2026-01-02_03-04.txt")==.Some("2026-01-02 03:04:00")
+    assert file_time("temps_2026-13-29_00-00.json").is_none()
+}
+
+test "retention stays within the output naming conventions" {
+    let f=feeds()
+    assert generated(f[0],"global_user_tables_2026-01-02_03-04.txt")
+    assert generated(f[4],"ups_2026-01-02_03-04-05_234.json")
+    assert !generated(f[4],"ups_notes.json")
+    assert !generated(f[0],"global_user_tables_2026-01-02_03-04_42.txt")
+    assert log_file("grafana.log.2026-12-01.001")
+    assert log_file("grafana.log.1.gz")
+    assert !log_file("collector.log.bak")
+    assert !log_file("README")
+}
+
+test "session and health data survive all six import formats" {
+    provide { std.sys.Host } {
+    let dir=std.r#test.TempDir.with_prefix("wireless")?
+    let root=dir.path()
+    let result=try import_test_data(root)
+    std.r#test.TempDir.close(move dir)?
+    assert result.is_ok()
+    }
+}
+
+fn import_test_data(root: str) needs { std.sys.Fs, std.sys.Process, std.r#test.Asserts } fails { std.sys.IoError } {
+    for src in sources() { prepare(root,src)? }
+    for f in feeds() {
+        let feed=f.clone()
+        feed.dir="tests/fixtures/${f.dir}"
+        let db=std.path.join(root,database(feed.source))
+        let q=import_query(feed,60)?
+        let files=Vec.new<str>()
+        for item in std.sys.Fs.list(feed.dir)? {
+            if item.kind==.File && generated(feed,item.name) { files.push(item.name.clone()) }
+        }
+        files.sort()
+        for name in files {
+            let job=Job { name:name.clone(),when:file_time(name) ?? "",db:db.clone() }
+            import_file(feed,job,q)?
+        }
+    }
+    let wifi=std.path.join(root,database("master"))
+    let cloud=std.path.join(root,database("central"))
+    let ups_db=std.path.join(root,database("ups"))
+    let probes_db=std.path.join(root,database("temps"))
+    assert sql(wifi,"SELECT mac,name,first_ap,ap_name,snapshots_seen FROM client_sessions;")?=="AA:00:BB:11:CC:22|Alex|Lobby|West|2"
+    assert sql(wifi,"SELECT count(*) FROM session_assignments;")?=="2"
+    assert sql(wifi,"SELECT ap_group FROM ap_groups;")?=="Main"
+    assert sql(cloud,"SELECT clients FROM snapshots;")?=="1"
+    assert sql(cloud,"SELECT channel_util,noise_floor FROM radio_stats;")?=="18.0|-92.0"
+    assert sql(cloud,"SELECT tx_bytes,rx_bytes FROM usage_samples;")?=="10|20"
+    assert sql(ups_db,"SELECT sum(is_up),count(*) FROM ups_status;")?=="1|2"
+    assert sql(probes_db,"SELECT temp_f FROM temp_readings;")?=="79.0"
+    assert sql(probes_db,"SELECT ok FROM temp_poll_status WHERE device_id='B';")?=="0"
+    prepare(root,"master")?
+    assert sql(wifi,"SELECT count(*) FROM snapshots;")?=="2"
+}
+
+test "every dashboard query runs against the synthetic databases" {
+    provide { std.sys.Host } {
+    let dir=std.r#test.TempDir.with_prefix("dashboards")?
+    let result=try check_boards(dir.path())
+    std.r#test.TempDir.close(move dir)?
+    assert result.is_ok()
+    }
+}
+
+fn check_boards(root: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.r#test.Asserts }
+    fails { std.sys.IoError } {
+    for src in sources() { prepare(root,src)? }
+    demo_data(root)?
+    let n: u64=0
+    let w=Window { start:now()-86400,end:now() }
+    for key in ["overview","master","central","ups","temps"] {
+        let doc=board(key,true)?
+        assert field(doc,"title").starts_with("DEMO")
+        for panel in array(field(doc,"panels")) {
+            for target in array(field(panel,"targets")) {
+                let src=field(field(target,"datasource"),"uid").replace("collector-","")
+                let db=std.path.join(root,database(src))
+                let q=bounds(field(target,"rawQueryText"),w)
+                let output=sql(db,".mode json\n$q;")?
+                assert !output.is_empty()
+                n+=1
+            }
+        }
+    }
+    assert n==58
+}
+
+test "quota never schedules a radio sweep without enough calls" (seed: u64) {
+    let tape=std.rand.seeded(seed)
+    let devices=1+tape.below(2000)
+    assert !sweep_due(tape.below(devices),96,devices,86400)
+    assert sweep_due(devices*96,96,devices,900)
+}
+
+test "reject credential forwarding and escape form parameters" {
+    assert !safe_url("http://example.org",false)
+    assert !safe_url("https://token@example.org",false)
+    assert (try curl_value("header","token\nheader: foo")) is .Err
+    assert encoded("a+b &%")=="a%2Bb%20%26%25"
+    assert !scrub("user alice at 10.0.0.1 email a@example.net").contains("alice")
+    assert !scrub("AA:BB:CC:DD:EE:FF").contains("AA:")
+}
+
+test "Master ignores metadata and LibreNMS exports only approved fields" {
+    assert master_rows("{\"_meta\":[\"MAC\"],\"Users\":[]}",false)?=="[]"
+    let clean=select_fields("{\"device_id\":1,\"community\":\"private\"}","device_id")
+    assert clean=="{\"device_id\":1}"
+}
